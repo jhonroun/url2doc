@@ -1,3 +1,4 @@
+camoufox==0.4.11
 fastapi==0.116.1
 httpx==0.28.1
 pydantic==2.11.7

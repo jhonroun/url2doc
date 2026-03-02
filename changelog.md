@@ -23,6 +23,9 @@
 - Добавлена поддержка CSS-селекторов для cleaner-а: флаг `--cleaner-drop-selector` (repeatable).
 - `internal/convert` теперь удаляет узлы по selector-правилам через `cascadia`, добавлены тесты на валидные/невалидные селекторы.
 - `run-report.json` расширен полем `config.cleaner_drop_selectors`.
+- Python render service обновлен для прямой интеграции `camoufox.AsyncCamoufox` (нативный camoufox backend).
+- Для `camoufox` backend добавлен fallback через `playwright.firefox.launch(executable_path=...)`, если пакет `camoufox` недоступен, но path задан.
+- В `python/render_service/requirements.txt` добавлен `camoufox==0.4.11`.
 
 ## 2026-03-02
 

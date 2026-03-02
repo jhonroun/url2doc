@@ -2,6 +2,7 @@ import asyncio
 import importlib.util
 import os
 import re
+from functools import lru_cache
 from html import unescape
 
 import httpx
@@ -59,13 +60,25 @@ def _playwright_available() -> bool:
     return importlib.util.find_spec("playwright.async_api") is not None
 
 
+@lru_cache(maxsize=1)
+def _load_camoufox_module():
+    try:
+        import camoufox  # type: ignore
+    except Exception:
+        return None
+    return camoufox
+
+
+def _camoufox_available() -> bool:
+    return _load_camoufox_module() is not None
+
+
 def _resolve_camoufox_executable() -> str | None:
     if _camoufox_executable_env:
         return _camoufox_executable_env
 
-    try:
-        import camoufox  # type: ignore
-    except Exception:
+    camoufox = _load_camoufox_module()
+    if camoufox is None:
         return None
 
     for attr_name in ("executable_path", "binary_path", "browser_path", "BROWSER_PATH"):
@@ -88,6 +101,7 @@ def _resolve_backend() -> tuple[str, str | None]:
         )
 
     playwright_ok = _playwright_available()
+    camoufox_ok = _camoufox_available()
     camoufox_exec = _resolve_camoufox_executable()
 
     if mode == "httpx":
@@ -99,14 +113,14 @@ def _resolve_backend() -> tuple[str, str | None]:
     if mode == "camoufox":
         if not playwright_ok:
             raise BackendUnavailableError("camoufox backend selected but playwright is not installed")
-        if not camoufox_exec:
+        if not camoufox_ok and not camoufox_exec:
             raise BackendUnavailableError(
-                "camoufox backend selected but executable path is not resolved; "
-                "set URL2DOC_CAMOUFOX_EXECUTABLE_PATH"
+                "camoufox backend selected but camoufox package is unavailable and executable path is not resolved; "
+                "install camoufox or set URL2DOC_CAMOUFOX_EXECUTABLE_PATH"
             )
         return "camoufox", camoufox_exec
 
-    if playwright_ok and camoufox_exec:
+    if playwright_ok and (camoufox_ok or camoufox_exec):
         return "camoufox", camoufox_exec
     if playwright_ok:
         return "playwright", None
@@ -120,9 +134,10 @@ def _backend_candidates() -> list[tuple[str, str | None]]:
         return [(backend, executable)]
 
     playwright_ok = _playwright_available()
+    camoufox_ok = _camoufox_available()
     camoufox_exec = _resolve_camoufox_executable()
     candidates: list[tuple[str, str | None]] = []
-    if playwright_ok and camoufox_exec:
+    if playwright_ok and (camoufox_ok or camoufox_exec):
         candidates.append(("camoufox", camoufox_exec))
     if playwright_ok:
         candidates.append(("playwright", None))
@@ -164,7 +179,9 @@ async def render(req: RenderRequest) -> RenderResponse:
             try:
                 if backend == "httpx":
                     return await _render_httpx(req, timeout_ms)
-                return await _render_browser(req, timeout_ms, backend, executable_path)
+                if backend == "camoufox":
+                    return await _render_camoufox(req, timeout_ms, executable_path)
+                return await _render_playwright(req, timeout_ms, backend, executable_path)
             except HTTPException as exc:
                 errors.append(f"{backend}: {exc.detail}")
                 is_last = idx == len(candidates) - 1
@@ -203,7 +220,7 @@ async def _render_httpx(req: RenderRequest, timeout_ms: int) -> RenderResponse:
     )
 
 
-async def _render_browser(
+async def _render_playwright(
     req: RenderRequest, timeout_ms: int, backend: str, executable_path: str | None
 ) -> RenderResponse:
     try:
@@ -233,20 +250,7 @@ async def _render_browser(
             if req.wait_ms > 0:
                 await page.wait_for_timeout(req.wait_ms)
 
-            html = await page.content()
-            title = (await page.title()).strip() or _extract_title(html)
-            final_url = page.url
-            status = response.status if response is not None else 200
-            content_type = response.headers.get("content-type", "") if response is not None else ""
-
-            return RenderResponse(
-                request_url=req.url,
-                final_url=final_url,
-                status=status,
-                content_type=content_type,
-                title=title,
-                html=html,
-            )
+            return await _build_browser_response(req, page, response)
     except PlaywrightTimeoutError as exc:
         raise HTTPException(status_code=504, detail=f"render timeout ({backend}): {exc}") from exc
     except HTTPException:
@@ -258,6 +262,64 @@ async def _render_browser(
             await context.close()
         if browser is not None:
             await browser.close()
+
+
+async def _render_camoufox(
+    req: RenderRequest, timeout_ms: int, executable_path: str | None
+) -> RenderResponse:
+    try:
+        from playwright.async_api import TimeoutError as PlaywrightTimeoutError
+    except ImportError as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="camoufox backend requires playwright; install package and browser binaries",
+        ) from exc
+
+    camoufox_module = _load_camoufox_module()
+    if camoufox_module is None:
+        if executable_path:
+            return await _render_playwright(req, timeout_ms, "camoufox", executable_path)
+        raise HTTPException(
+            status_code=500,
+            detail="camoufox backend requested but camoufox package is not available",
+        )
+
+    launch_kwargs: dict[str, str | bool] = {"headless": _browser_headless}
+    if executable_path:
+        launch_kwargs["executable_path"] = executable_path
+
+    try:
+        async with camoufox_module.AsyncCamoufox(**launch_kwargs) as browser_like:
+            page = await browser_like.new_page()
+            response = await page.goto(req.url, wait_until="domcontentloaded", timeout=timeout_ms)
+            if req.scroll:
+                await _scroll_page(page)
+            if req.wait_ms > 0:
+                await page.wait_for_timeout(req.wait_ms)
+            return await _build_browser_response(req, page, response)
+    except PlaywrightTimeoutError as exc:
+        raise HTTPException(status_code=504, detail=f"render timeout (camoufox): {exc}") from exc
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"render request failed (camoufox): {exc}") from exc
+
+
+async def _build_browser_response(req: RenderRequest, page, response) -> RenderResponse:
+    html = await page.content()
+    title = (await page.title()).strip() or _extract_title(html)
+    final_url = page.url
+    status = response.status if response is not None else 200
+    content_type = response.headers.get("content-type", "") if response is not None else ""
+
+    return RenderResponse(
+        request_url=req.url,
+        final_url=final_url,
+        status=status,
+        content_type=content_type,
+        title=title,
+        html=html,
+    )
 
 
 async def _scroll_page(page) -> None:

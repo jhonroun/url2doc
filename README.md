@@ -91,7 +91,7 @@
    Поддерживаются backend-режимы рендера:
    - `httpx` (быстрый fallback без браузера),
    - `playwright` (рендер через Firefox),
-   - `camoufox` (через Firefox executable path Camoufox),
+   - `camoufox` (прямой запуск через Python API `camoufox.AsyncCamoufox`; при отсутствии пакета fallback через `executable_path`),
    - `auto` (автовыбор, по умолчанию, цепочка fallback: `camoufox -> playwright -> httpx`).
 10. Скрипты:
    - `scripts/bootstrap_render.ps1`,
@@ -104,7 +104,7 @@
 Важно:
 
 - браузерный backend требует установленных playwright browser binaries (`playwright install firefox`);
-- для режима `camoufox` укажи `URL2DOC_CAMOUFOX_EXECUTABLE_PATH`.
+- для режима `camoufox` достаточно установленного Python пакета `camoufox`; `URL2DOC_CAMOUFOX_EXECUTABLE_PATH` нужен только как override/fallback.
 
 ### Контракт `/render` (зафиксирован)
 
@@ -150,7 +150,7 @@ make run-render
 Переменные окружения render service:
 
 - `URL2DOC_RENDER_BACKEND=auto|httpx|playwright|camoufox`
-- `URL2DOC_CAMOUFOX_EXECUTABLE_PATH=/path/to/firefox-or-camoufox`
+- `URL2DOC_CAMOUFOX_EXECUTABLE_PATH=/path/to/firefox-or-camoufox` (опционально, override/fallback для camoufox backend)
 - `URL2DOC_BROWSER_HEADLESS=true|false`
 - `URL2DOC_RENDER_TIMEOUT_MS=25000`
 
