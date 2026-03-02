@@ -133,3 +133,139 @@ func TestRunCrawlsAndWritesMarkdown(t *testing.T) {
 		t.Fatalf("run-report.json missing saved count: %q", string(reportData))
 	}
 }
+
+func TestRunRespectsRobotsAndReportsCounters(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/robots.txt":
+			w.Header().Set("Content-Type", "text/plain")
+			_, _ = w.Write([]byte(`
+User-agent: *
+Disallow: /private/
+Allow: /public/
+`))
+			return
+		case "/render":
+			var req renderclient.RenderRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			u, err := url.Parse(req.URL)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+
+			html := `<html><body><h1>Root</h1></body></html>`
+			switch u.Path {
+			case "/docs/":
+				html = `<html><body><h1>Docs</h1><a href="/public/page">Public</a><a href="/private/secret">Private</a></body></html>`
+			case "/public/page/":
+				html = `<html><body><h1>Public</h1></body></html>`
+			case "/private/secret/":
+				html = `<html><body><h1>Private</h1></body></html>`
+			}
+
+			resp := renderclient.RenderResponse{
+				RequestURL:  req.URL,
+				FinalURL:    u.String(),
+				Status:      200,
+				ContentType: "text/html; charset=utf-8",
+				Title:       strings.TrimPrefix(u.Path, "/"),
+				HTML:        html,
+			}
+			_ = json.NewEncoder(w).Encode(resp)
+			return
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+	}))
+	defer server.Close()
+
+	out := t.TempDir()
+	cfg := config.Config{
+		Starts:                []string{server.URL + "/docs"},
+		OutDir:                out,
+		RenderEndpoint:        server.URL + "/render",
+		Concurrency:           1,
+		MaxPages:              10,
+		MaxDepth:              -1,
+		MaxVariantsPerPath:    30,
+		DenyPathPrefixes:      nil,
+		DropTrackingQuery:     true,
+		TrackingParamPrefixes: nil,
+		Overwrite:             true,
+		RenderTimeout:         5 * time.Second,
+		RenderRetryMax:        0,
+		RenderWaitMS:          0,
+		RespectRobots:         true,
+		RobotsUserAgent:       "url2doc-bot",
+		WriteRunReport:        true,
+	}
+
+	if err := Run(context.Background(), cfg); err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+
+	rootURL, err := normalize.NormalizeURL(server.URL + "/docs/")
+	if err != nil {
+		t.Fatalf("normalize root error = %v", err)
+	}
+	rootPath, err := mapurl.ToFilePath(out, rootURL)
+	if err != nil {
+		t.Fatalf("map root path error = %v", err)
+	}
+	if _, err := os.Stat(rootPath); err != nil {
+		t.Fatalf("expected root markdown file, stat error = %v", err)
+	}
+
+	publicURL, err := normalize.NormalizeURL(server.URL + "/public/page/")
+	if err != nil {
+		t.Fatalf("normalize public error = %v", err)
+	}
+	publicPath, err := mapurl.ToFilePath(out, publicURL)
+	if err != nil {
+		t.Fatalf("map public path error = %v", err)
+	}
+	if _, err := os.Stat(publicPath); err != nil {
+		t.Fatalf("expected public markdown file, stat error = %v", err)
+	}
+
+	privateURL, err := normalize.NormalizeURL(server.URL + "/private/secret/")
+	if err != nil {
+		t.Fatalf("normalize private error = %v", err)
+	}
+	privatePath, err := mapurl.ToFilePath(out, privateURL)
+	if err != nil {
+		t.Fatalf("map private path error = %v", err)
+	}
+	if _, err := os.Stat(privatePath); err == nil {
+		t.Fatalf("private markdown should be blocked by robots, path=%s", privatePath)
+	}
+
+	reportData, err := os.ReadFile(filepath.Join(out, "run-report.json"))
+	if err != nil {
+		t.Fatalf("expected run-report.json, read error = %v", err)
+	}
+	var run map[string]any
+	if err := json.Unmarshal(reportData, &run); err != nil {
+		t.Fatalf("unmarshal run-report error = %v", err)
+	}
+	statsRaw, ok := run["stats"].(map[string]any)
+	if !ok {
+		t.Fatalf("run-report missing stats: %q", string(reportData))
+	}
+	skippedRaw, ok := statsRaw["skipped"].(map[string]any)
+	if !ok {
+		t.Fatalf("run-report missing skipped stats: %q", string(reportData))
+	}
+	robotsSkipped, ok := skippedRaw["robots_txt"].(float64)
+	if !ok {
+		t.Fatalf("run-report missing robots_txt skipped counter: %q", string(reportData))
+	}
+	if robotsSkipped < 1 {
+		t.Fatalf("expected robots_txt skipped >= 1, got %v", robotsSkipped)
+	}
+}

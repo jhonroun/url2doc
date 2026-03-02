@@ -51,3 +51,15 @@ func TestToFilePathLeafWithQuery(t *testing.T) {
 		t.Fatalf("ToFilePath() = %q, expected prefix %q and .md suffix", got, wantPrefix)
 	}
 }
+
+func TestToFilePathSanitizeHostPort(t *testing.T) {
+	u := mustURL(t, "http://127.0.0.1:8080/docs/")
+	got, err := ToFilePath("vault", u)
+	if err != nil {
+		t.Fatalf("ToFilePath() error = %v", err)
+	}
+	wantPart := filepath.Join("vault", "127.0.0.1_8080")
+	if !strings.HasPrefix(got, wantPart) {
+		t.Fatalf("ToFilePath() = %q, expected prefix %q", got, wantPart)
+	}
+}

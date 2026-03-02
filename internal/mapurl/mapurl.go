@@ -17,7 +17,7 @@ func ToFilePath(baseOutDir string, u *url.URL) (string, error) {
 		return "", errors.New("baseOutDir is required")
 	}
 
-	parts := []string{baseOutDir, u.Host}
+	parts := []string{baseOutDir, sanitizeHost(u.Host)}
 	segments := pathSegments(u.Path)
 	fileName := "index.md"
 
@@ -41,6 +41,10 @@ func ToFilePath(baseOutDir string, u *url.URL) (string, error) {
 	}
 
 	return filepath.Join(append(parts, fileName)...), nil
+}
+
+func sanitizeHost(host string) string {
+	return sanitizeSegment(host)
 }
 
 func pathSegments(path string) []string {

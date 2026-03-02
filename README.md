@@ -83,7 +83,7 @@
    - `httpx` (быстрый fallback без браузера),
    - `playwright` (рендер через Firefox),
    - `camoufox` (через Firefox executable path Camoufox),
-   - `auto` (автовыбор, по умолчанию).
+   - `auto` (автовыбор, по умолчанию, цепочка fallback: `camoufox -> playwright -> httpx`).
 9. Скрипты:
    - `scripts/bootstrap_render.ps1`,
    - `scripts/run_render.ps1`.
@@ -144,6 +144,10 @@ make run-render
 - `URL2DOC_CAMOUFOX_EXECUTABLE_PATH=/path/to/firefox-or-camoufox`
 - `URL2DOC_BROWSER_HEADLESS=true|false`
 - `URL2DOC_RENDER_TIMEOUT_MS=25000`
+
+Полезно для диагностики:
+
+- `GET /health` показывает `mode`, выбранный `backend` и детали недоступности backend-ов.
 
 В другом терминале:
 

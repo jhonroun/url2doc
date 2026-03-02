@@ -113,6 +113,23 @@ def _resolve_backend() -> tuple[str, str | None]:
     return "httpx", None
 
 
+def _backend_candidates() -> list[tuple[str, str | None]]:
+    mode = _backend_mode
+    if mode != "auto":
+        backend, executable = _resolve_backend()
+        return [(backend, executable)]
+
+    playwright_ok = _playwright_available()
+    camoufox_exec = _resolve_camoufox_executable()
+    candidates: list[tuple[str, str | None]] = []
+    if playwright_ok and camoufox_exec:
+        candidates.append(("camoufox", camoufox_exec))
+    if playwright_ok:
+        candidates.append(("playwright", None))
+    candidates.append(("httpx", None))
+    return candidates
+
+
 @app.get("/health")
 async def health() -> dict[str, str | int | bool]:
     backend = "httpx"
@@ -137,14 +154,27 @@ async def health() -> dict[str, str | int | bool]:
 async def render(req: RenderRequest) -> RenderResponse:
     async with _semaphore:
         try:
-            backend, executable_path = _resolve_backend()
+            candidates = _backend_candidates()
         except BackendUnavailableError as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
 
         timeout_ms = _default_timeout_ms
-        if backend == "httpx":
-            return await _render_httpx(req, timeout_ms)
-        return await _render_browser(req, timeout_ms, backend, executable_path)
+        errors: list[str] = []
+        for idx, (backend, executable_path) in enumerate(candidates):
+            try:
+                if backend == "httpx":
+                    return await _render_httpx(req, timeout_ms)
+                return await _render_browser(req, timeout_ms, backend, executable_path)
+            except HTTPException as exc:
+                errors.append(f"{backend}: {exc.detail}")
+                is_last = idx == len(candidates) - 1
+                if _backend_mode != "auto" or is_last:
+                    if _backend_mode == "auto" and len(errors) > 1:
+                        detail = "all backends failed: " + " | ".join(errors)
+                        raise HTTPException(status_code=502, detail=detail) from exc
+                    raise
+
+        raise HTTPException(status_code=502, detail="render failed: no backend candidates")
 
 
 async def _render_httpx(req: RenderRequest, timeout_ms: int) -> RenderResponse:

@@ -8,8 +8,11 @@
 - `internal/config` расширен флагом `--robots-user-agent`; добавлена валидация и тесты парсинга.
 - Python render service обновлен: режимы backend `auto|httpx|playwright|camoufox`, health сообщает активный backend.
 - Для browser backend добавлен Playwright-рендер (Firefox), поддержка `URL2DOC_CAMOUFOX_EXECUTABLE_PATH`, `URL2DOC_BROWSER_HEADLESS`, `URL2DOC_RENDER_BACKEND`.
+- Для режима `auto` добавлена цепочка fallback backend-ов: `camoufox -> playwright -> httpx` с агрегированной диагностикой ошибок.
 - В `python/render_service/requirements.txt` добавлен `playwright`; `scripts/bootstrap_render.ps1` теперь устанавливает Firefox browser binaries.
 - README обновлен под новый backend-режим render service и robots-флаги.
+- Добавлен интеграционный тест `internal/app/app_test.go` на соблюдение `robots.txt` и проверку counters в `run-report.json`.
+- Исправлен `mapurl` для Windows/портов: компонент `host:port` теперь санитизируется в имя каталога (`:` -> `_`), добавлен тест.
 
 ## 2026-03-02
 
