@@ -75,8 +75,12 @@
 7. Генерация артефактов навигации:
    - `sitemap.md`,
    - `graph.json`,
-   - `run-report.json` (сводка запуска, причины skip/error, примененный конфиг).
-8. Python render service (`FastAPI`) с endpoint-ами:
+   - `run-report.json` (сводка запуска, причины skip/error, примененный конфиг),
+   - `run-report.md` (человекочитаемая сводка запуска).
+8. Базовая очистка docs-layout перед конвертацией в markdown:
+   - удаление `nav/aside/header/footer/script/style/noscript/template/svg`,
+   - удаление типичного шумового UI по `class/id/role` (`sidebar`, `toc`, `breadcrumbs`, `menu` и т.п.).
+9. Python render service (`FastAPI`) с endpoint-ами:
    - `GET /health`,
    - `POST /render`.
    Поддерживаются backend-режимы рендера:
@@ -84,10 +88,10 @@
    - `playwright` (рендер через Firefox),
    - `camoufox` (через Firefox executable path Camoufox),
    - `auto` (автовыбор, по умолчанию, цепочка fallback: `camoufox -> playwright -> httpx`).
-9. Скрипты:
+10. Скрипты:
    - `scripts/bootstrap_render.ps1`,
    - `scripts/run_render.ps1`.
-10. Quality gates:
+11. Quality gates:
    - `go test ./...`,
    - `go vet ./...`,
    - базовая проверка синтаксиса Python.

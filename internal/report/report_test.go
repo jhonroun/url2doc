@@ -62,14 +62,23 @@ func TestWriteRunReport(t *testing.T) {
 			Rendered: 1,
 			Saved:    1,
 			Skipped:  map[string]int{"visited": 2},
-			Errors:   map[string]int{"render": 0},
+			Errors:   map[string]int{"render": 0, "robots_fetch": 0},
 			Filtered: map[string]int{"tracking_query": 1},
 		},
 		Pages: 1,
 		Edges: 0,
+		Artifacts: Artifacts{
+			SitemapPath:     filepath.ToSlash(filepath.Join(tmp, "sitemap.md")),
+			GraphPath:       filepath.ToSlash(filepath.Join(tmp, "graph.json")),
+			RunReportPath:   filepath.ToSlash(filepath.Join(tmp, "run-report.json")),
+			RunReportMDPath: filepath.ToSlash(filepath.Join(tmp, "run-report.md")),
+		},
 	}
 	if err := WriteRunReport(tmp, run); err != nil {
 		t.Fatalf("WriteRunReport() error = %v", err)
+	}
+	if err := WriteRunReportMarkdown(tmp, run); err != nil {
+		t.Fatalf("WriteRunReportMarkdown() error = %v", err)
 	}
 
 	data, err := os.ReadFile(filepath.Join(tmp, "run-report.json"))
@@ -79,5 +88,17 @@ func TestWriteRunReport(t *testing.T) {
 	content := string(data)
 	if !strings.Contains(content, `"duration_ms": 1000`) {
 		t.Fatalf("unexpected run-report content: %q", content)
+	}
+
+	mdData, err := os.ReadFile(filepath.Join(tmp, "run-report.md"))
+	if err != nil {
+		t.Fatalf("ReadFile(run-report.md) error = %v", err)
+	}
+	mdContent := string(mdData)
+	if !strings.Contains(mdContent, "# Run Report") {
+		t.Fatalf("unexpected run-report.md content: %q", mdContent)
+	}
+	if !strings.Contains(mdContent, "robots_fetch") {
+		t.Fatalf("run-report.md missing error details: %q", mdContent)
 	}
 }

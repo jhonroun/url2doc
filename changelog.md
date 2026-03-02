@@ -13,6 +13,10 @@
 - README обновлен под новый backend-режим render service и robots-флаги.
 - Добавлен интеграционный тест `internal/app/app_test.go` на соблюдение `robots.txt` и проверку counters в `run-report.json`.
 - Исправлен `mapurl` для Windows/портов: компонент `host:port` теперь санитизируется в имя каталога (`:` -> `_`), добавлен тест.
+- `internal/report` расширен: добавлена генерация `run-report.md` (человекочитаемая сводка запуска) рядом с `run-report.json`.
+- `internal/app` обновлен: в артефакты `run-report` добавлен путь `run_report_md_path`, добавлена запись markdown-отчета.
+- `internal/convert` расширен cleaner-ом HTML: удаление шумовых docs-layout блоков (`nav/aside/header/footer/script/style/...`) перед HTML -> Markdown.
+- Добавлены тесты cleaner-а (`internal/convert/clean_test.go`) и тесты на `run-report.md` в `internal/report/report_test.go`.
 
 ## 2026-03-02
 

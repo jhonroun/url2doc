@@ -7,8 +7,13 @@ import (
 )
 
 func HTMLToMarkdown(raw string) (string, error) {
+	clean, err := CleanHTML(raw)
+	if err != nil {
+		return "", err
+	}
+
 	converter := md.NewConverter("", true, nil)
-	out, err := converter.ConvertString(raw)
+	out, err := converter.ConvertString(clean)
 	if err != nil {
 		return "", err
 	}

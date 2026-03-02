@@ -56,9 +56,10 @@ type RunStats struct {
 }
 
 type Artifacts struct {
-	SitemapPath   string `json:"sitemap_path"`
-	GraphPath     string `json:"graph_path"`
-	RunReportPath string `json:"run_report_path"`
+	SitemapPath     string `json:"sitemap_path"`
+	GraphPath       string `json:"graph_path"`
+	RunReportPath   string `json:"run_report_path"`
+	RunReportMDPath string `json:"run_report_md_path"`
 }
 
 type RunReport struct {
@@ -129,4 +130,62 @@ func WriteRunReport(outDir string, run RunReport) error {
 	}
 	data = append(data, '\n')
 	return os.WriteFile(filepath.Join(outDir, "run-report.json"), data, 0o644)
+}
+
+func WriteRunReportMarkdown(outDir string, run RunReport) error {
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		return err
+	}
+
+	var b strings.Builder
+	b.WriteString("# Run Report\n\n")
+	b.WriteString(fmt.Sprintf("- Started: `%s`\n", run.StartedAt.Format(time.RFC3339)))
+	b.WriteString(fmt.Sprintf("- Finished: `%s`\n", run.FinishedAt.Format(time.RFC3339)))
+	b.WriteString(fmt.Sprintf("- Duration: `%d ms`\n", run.DurationMS))
+	b.WriteString(fmt.Sprintf("- Pages: `%d`\n", run.Pages))
+	b.WriteString(fmt.Sprintf("- Edges: `%d`\n", run.Edges))
+	b.WriteString("\n## Totals\n\n")
+	b.WriteString(fmt.Sprintf("- Rendered: `%d`\n", run.Stats.Rendered))
+	b.WriteString(fmt.Sprintf("- Saved: `%d`\n", run.Stats.Saved))
+
+	b.WriteString("\n## Skipped\n\n")
+	writeMapSection(&b, run.Stats.Skipped)
+
+	b.WriteString("\n## Errors\n\n")
+	writeMapSection(&b, run.Stats.Errors)
+
+	b.WriteString("\n## Filtered\n\n")
+	writeMapSection(&b, run.Stats.Filtered)
+
+	b.WriteString("\n## Artifacts\n\n")
+	if run.Artifacts.SitemapPath != "" {
+		b.WriteString(fmt.Sprintf("- Sitemap: `%s`\n", run.Artifacts.SitemapPath))
+	}
+	if run.Artifacts.GraphPath != "" {
+		b.WriteString(fmt.Sprintf("- Graph: `%s`\n", run.Artifacts.GraphPath))
+	}
+	if run.Artifacts.RunReportPath != "" {
+		b.WriteString(fmt.Sprintf("- Run report JSON: `%s`\n", run.Artifacts.RunReportPath))
+	}
+	if run.Artifacts.RunReportMDPath != "" {
+		b.WriteString(fmt.Sprintf("- Run report Markdown: `%s`\n", run.Artifacts.RunReportMDPath))
+	}
+
+	data := []byte(b.String())
+	return os.WriteFile(filepath.Join(outDir, "run-report.md"), data, 0o644)
+}
+
+func writeMapSection(b *strings.Builder, values map[string]int) {
+	if len(values) == 0 {
+		b.WriteString("- (none)\n")
+		return
+	}
+	keys := make([]string, 0, len(values))
+	for k := range values {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		b.WriteString(fmt.Sprintf("- %s: `%d`\n", k, values[k]))
+	}
 }

@@ -132,6 +132,9 @@ func TestRunCrawlsAndWritesMarkdown(t *testing.T) {
 	if !strings.Contains(string(reportData), `"saved": 2`) {
 		t.Fatalf("run-report.json missing saved count: %q", string(reportData))
 	}
+	if _, err := os.Stat(filepath.Join(out, "run-report.md")); err != nil {
+		t.Fatalf("expected run-report.md, stat error = %v", err)
+	}
 }
 
 func TestRunRespectsRobotsAndReportsCounters(t *testing.T) {
@@ -267,5 +270,8 @@ Allow: /public/
 	}
 	if robotsSkipped < 1 {
 		t.Fatalf("expected robots_txt skipped >= 1, got %v", robotsSkipped)
+	}
+	if _, err := os.Stat(filepath.Join(out, "run-report.md")); err != nil {
+		t.Fatalf("expected run-report.md, stat error = %v", err)
 	}
 }

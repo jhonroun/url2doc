@@ -335,14 +335,19 @@ func Run(ctx context.Context, cfg config.Config) error {
 			Pages: len(pages),
 			Edges: len(edges),
 			Artifacts: report.Artifacts{
-				SitemapPath:   filepath.ToSlash(filepath.Join(cfg.OutDir, "sitemap.md")),
-				GraphPath:     filepath.ToSlash(filepath.Join(cfg.OutDir, "graph.json")),
-				RunReportPath: filepath.ToSlash(filepath.Join(cfg.OutDir, "run-report.json")),
+				SitemapPath:     filepath.ToSlash(filepath.Join(cfg.OutDir, "sitemap.md")),
+				GraphPath:       filepath.ToSlash(filepath.Join(cfg.OutDir, "graph.json")),
+				RunReportPath:   filepath.ToSlash(filepath.Join(cfg.OutDir, "run-report.json")),
+				RunReportMDPath: filepath.ToSlash(filepath.Join(cfg.OutDir, "run-report.md")),
 			},
 		}
 		if err := report.WriteRunReport(cfg.OutDir, run); err != nil {
 			st.reportErrors++
 			log.Printf("[report_error] run-report err=%v", err)
+		}
+		if err := report.WriteRunReportMarkdown(cfg.OutDir, run); err != nil {
+			st.reportErrors++
+			log.Printf("[report_error] run-report-md err=%v", err)
 		}
 	}
 
