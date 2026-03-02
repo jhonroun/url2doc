@@ -42,6 +42,7 @@ type RunConfig struct {
 	CleanerUseDefaults    bool     `json:"cleaner_use_default_rules"`
 	CleanerDropTags       []string `json:"cleaner_drop_tags"`
 	CleanerDropHints      []string `json:"cleaner_drop_hints"`
+	CleanerDropSelectors  []string `json:"cleaner_drop_selectors"`
 	Overwrite             bool     `json:"overwrite"`
 	RenderTimeout         string   `json:"render_timeout"`
 	RenderRetryMax        int      `json:"render_retry_max"`

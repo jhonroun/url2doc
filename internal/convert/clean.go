@@ -1,8 +1,10 @@
 package convert
 
 import (
+	"fmt"
 	"strings"
 
+	"github.com/andybalholm/cascadia"
 	"golang.org/x/net/html"
 )
 
@@ -36,13 +38,15 @@ type Options struct {
 	UseDefaultRules bool
 	DropTags        []string
 	DropHints       []string
+	DropSelectors   []string
 	DropAriaHidden  bool
 }
 
 type cleanerRules struct {
-	blockedTags    map[string]struct{}
-	blockedHints   []string
-	dropAriaHidden bool
+	blockedTags      map[string]struct{}
+	blockedHints     []string
+	blockedSelectors []string
+	dropAriaHidden   bool
 }
 
 func DefaultOptions() Options {
@@ -63,6 +67,9 @@ func CleanHTMLWithOptions(raw string, opts Options) (string, error) {
 	}
 
 	rules := buildRules(opts)
+	if err := dropBySelectors(doc, rules.blockedSelectors); err != nil {
+		return "", err
+	}
 	cleanNode(doc, rules)
 
 	var b strings.Builder
@@ -75,6 +82,7 @@ func CleanHTMLWithOptions(raw string, opts Options) (string, error) {
 func buildRules(opts Options) cleanerRules {
 	blockedTags := make(map[string]struct{})
 	blockedHints := make([]string, 0, len(DefaultDropHints)+len(opts.DropHints))
+	blockedSelectors := make([]string, 0, len(opts.DropSelectors))
 
 	if opts.UseDefaultRules {
 		for _, tag := range DefaultDropTags {
@@ -95,11 +103,14 @@ func buildRules(opts Options) cleanerRules {
 	}
 	blockedHints = append(blockedHints, normalizeRuleSlice(opts.DropHints)...)
 	blockedHints = dedupePreserveOrder(blockedHints)
+	blockedSelectors = append(blockedSelectors, normalizeSelectorSlice(opts.DropSelectors)...)
+	blockedSelectors = dedupePreserveOrder(blockedSelectors)
 
 	return cleanerRules{
-		blockedTags:    blockedTags,
-		blockedHints:   blockedHints,
-		dropAriaHidden: opts.DropAriaHidden,
+		blockedTags:      blockedTags,
+		blockedHints:     blockedHints,
+		blockedSelectors: blockedSelectors,
+		dropAriaHidden:   opts.DropAriaHidden,
 	}
 }
 
@@ -182,4 +193,42 @@ func dedupePreserveOrder(values []string) []string {
 		out = append(out, value)
 	}
 	return out
+}
+
+func normalizeSelectorSlice(values []string) []string {
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		normalized := strings.TrimSpace(value)
+		if normalized == "" {
+			continue
+		}
+		out = append(out, normalized)
+	}
+	return out
+}
+
+func dropBySelectors(doc *html.Node, selectors []string) error {
+	if len(selectors) == 0 {
+		return nil
+	}
+
+	toDrop := make(map[*html.Node]struct{})
+	for _, selectorText := range selectors {
+		selector, err := cascadia.Compile(selectorText)
+		if err != nil {
+			return fmt.Errorf("invalid cleaner selector %q: %w", selectorText, err)
+		}
+		matches := selector.MatchAll(doc)
+		for _, node := range matches {
+			toDrop[node] = struct{}{}
+		}
+	}
+
+	for node := range toDrop {
+		if node == nil || node.Parent == nil {
+			continue
+		}
+		node.Parent.RemoveChild(node)
+	}
+	return nil
 }

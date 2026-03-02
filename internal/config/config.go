@@ -22,6 +22,7 @@ type Config struct {
 	CleanerUseDefaults    bool
 	CleanerDropTags       []string
 	CleanerDropHints      []string
+	CleanerDropSelectors  []string
 	Overwrite             bool
 	RenderTimeout         time.Duration
 	RenderRetryMax        int
@@ -54,12 +55,14 @@ func Parse(args []string) (Config, error) {
 	var trackingParamPrefixes stringSlice
 	var cleanerDropTags stringSlice
 	var cleanerDropHints stringSlice
+	var cleanerDropSelectors stringSlice
 	cfg := Config{}
 	fs.Var(&starts, "start", "Start URL. Repeatable.")
 	fs.Var(&denyPathPrefixes, "deny-path-prefix", "Skip URL if normalized path starts with prefix. Repeatable.")
 	fs.Var(&trackingParamPrefixes, "tracking-param-prefix", "Query param prefix to drop when --drop-tracking-query=true. Repeatable.")
 	fs.Var(&cleanerDropTags, "cleaner-drop-tag", "HTML tag to drop during content cleanup. Repeatable.")
 	fs.Var(&cleanerDropHints, "cleaner-drop-hint", "Substring hint for class/id/role to drop during content cleanup. Repeatable.")
+	fs.Var(&cleanerDropSelectors, "cleaner-drop-selector", "CSS selector to drop during content cleanup. Repeatable.")
 	fs.StringVar(&cfg.OutDir, "out", "./vault", "Output directory.")
 	fs.StringVar(&cfg.RenderEndpoint, "render-url", "http://127.0.0.1:8000/render", "Render service endpoint.")
 	fs.IntVar(&cfg.Concurrency, "concurrency", 2, "Number of concurrent workers.")
@@ -84,6 +87,7 @@ func Parse(args []string) (Config, error) {
 	cfg.DenyPathPrefixes = denyPathPrefixes
 	cfg.CleanerDropTags = cleanerDropTags
 	cfg.CleanerDropHints = cleanerDropHints
+	cfg.CleanerDropSelectors = cleanerDropSelectors
 	if len(trackingParamPrefixes) == 0 {
 		cfg.TrackingParamPrefixes = []string{
 			"utm_",

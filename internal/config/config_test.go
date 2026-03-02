@@ -80,6 +80,7 @@ func TestParseCleanerFlags(t *testing.T) {
 		"--cleaner-drop-tag", "article-nav",
 		"--cleaner-drop-tag", "menu",
 		"--cleaner-drop-hint", "promo",
+		"--cleaner-drop-selector", ".cookie-banner",
 	})
 	if err != nil {
 		t.Fatalf("Parse() error = %v", err)
@@ -92,5 +93,8 @@ func TestParseCleanerFlags(t *testing.T) {
 	}
 	if got, want := len(cfg.CleanerDropHints), 1; got != want {
 		t.Fatalf("len(CleanerDropHints) = %d, want %d", got, want)
+	}
+	if got, want := len(cfg.CleanerDropSelectors), 1; got != want {
+		t.Fatalf("len(CleanerDropSelectors) = %d, want %d", got, want)
 	}
 }

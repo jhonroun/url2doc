@@ -20,6 +20,9 @@
 - Cleaner сделан настраиваемым через CLI: добавлены флаги `--cleaner-use-default-rules`, `--cleaner-drop-tag`, `--cleaner-drop-hint`.
 - `internal/convert` расширен `Options`/`HTMLToMarkdownWithOptions`, добавлена поддержка кастомных правил очистки и тесты.
 - `internal/app` передает cleaner-настройки в конвертер и сохраняет их в `run-report.json` (`config.cleaner_*`).
+- Добавлена поддержка CSS-селекторов для cleaner-а: флаг `--cleaner-drop-selector` (repeatable).
+- `internal/convert` теперь удаляет узлы по selector-правилам через `cascadia`, добавлены тесты на валидные/невалидные селекторы.
+- `run-report.json` расширен полем `config.cleaner_drop_selectors`.
 
 ## 2026-03-02
 

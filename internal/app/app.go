@@ -60,6 +60,7 @@ func Run(ctx context.Context, cfg config.Config) error {
 	cleanerOpts.UseDefaultRules = cfg.CleanerUseDefaults
 	cleanerOpts.DropTags = cfg.CleanerDropTags
 	cleanerOpts.DropHints = cfg.CleanerDropHints
+	cleanerOpts.DropSelectors = cfg.CleanerDropSelectors
 	var robotsChecker *robots.Checker
 	if cfg.RespectRobots {
 		robotsChecker = robots.NewChecker(cfg.RobotsUserAgent, cfg.RenderTimeout)
@@ -308,6 +309,7 @@ func Run(ctx context.Context, cfg config.Config) error {
 				CleanerUseDefaults:    cfg.CleanerUseDefaults,
 				CleanerDropTags:       cfg.CleanerDropTags,
 				CleanerDropHints:      cfg.CleanerDropHints,
+				CleanerDropSelectors:  cfg.CleanerDropSelectors,
 				Overwrite:             cfg.Overwrite,
 				RenderTimeout:         cfg.RenderTimeout.String(),
 				RenderRetryMax:        cfg.RenderRetryMax,

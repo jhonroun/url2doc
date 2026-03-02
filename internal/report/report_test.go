@@ -54,10 +54,11 @@ func TestWriteRunReport(t *testing.T) {
 		FinishedAt: time.Date(2026, 3, 2, 12, 0, 1, 0, time.UTC),
 		DurationMS: 1000,
 		Config: RunConfig{
-			Starts:             []string{"https://example.com/docs"},
-			OutDir:             tmp,
-			RenderEndpoint:     "http://127.0.0.1:8000/render",
-			CleanerUseDefaults: true,
+			Starts:               []string{"https://example.com/docs"},
+			OutDir:               tmp,
+			RenderEndpoint:       "http://127.0.0.1:8000/render",
+			CleanerUseDefaults:   true,
+			CleanerDropSelectors: []string{".cookie-banner"},
 		},
 		Stats: RunStats{
 			Rendered: 1,

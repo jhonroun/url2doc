@@ -57,20 +57,21 @@ func TestRunCrawlsAndWritesMarkdown(t *testing.T) {
 
 	out := t.TempDir()
 	cfg := config.Config{
-		Starts:             []string{"https://example.com/docs"},
-		OutDir:             out,
-		RenderEndpoint:     server.URL + "/render",
-		Concurrency:        1,
-		MaxPages:           10,
-		MaxDepth:           -1,
-		MaxVariantsPerPath: 30,
-		CleanerUseDefaults: true,
-		Overwrite:          true,
-		RenderTimeout:      5 * time.Second,
-		RenderRetryMax:     0,
-		RenderWaitMS:       0,
-		RespectRobots:      false,
-		WriteRunReport:     true,
+		Starts:               []string{"https://example.com/docs"},
+		OutDir:               out,
+		RenderEndpoint:       server.URL + "/render",
+		Concurrency:          1,
+		MaxPages:             10,
+		MaxDepth:             -1,
+		MaxVariantsPerPath:   30,
+		CleanerUseDefaults:   true,
+		CleanerDropSelectors: []string{".cookie-banner"},
+		Overwrite:            true,
+		RenderTimeout:        5 * time.Second,
+		RenderRetryMax:       0,
+		RenderWaitMS:         0,
+		RespectRobots:        false,
+		WriteRunReport:       true,
 	}
 
 	if err := Run(context.Background(), cfg); err != nil {
@@ -201,6 +202,7 @@ Allow: /public/
 		DropTrackingQuery:     true,
 		TrackingParamPrefixes: nil,
 		CleanerUseDefaults:    true,
+		CleanerDropSelectors:  []string{".cookie-banner"},
 		Overwrite:             true,
 		RenderTimeout:         5 * time.Second,
 		RenderRetryMax:        0,

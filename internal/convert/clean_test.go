@@ -100,3 +100,38 @@ func TestHTMLToMarkdownWithOptionsCanDisableDefaultRules(t *testing.T) {
 		t.Fatalf("markdown should contain nav when defaults disabled: %q", md)
 	}
 }
+
+func TestCleanHTMLWithSelectorRules(t *testing.T) {
+	raw := `
+<html><body>
+  <div class="cookie-banner">Cookie</div>
+  <main><h1>Title</h1></main>
+</body></html>`
+
+	clean, err := CleanHTMLWithOptions(raw, Options{
+		UseDefaultRules: false,
+		DropSelectors:   []string{".cookie-banner"},
+		DropAriaHidden:  false,
+	})
+	if err != nil {
+		t.Fatalf("CleanHTMLWithOptions() error = %v", err)
+	}
+	if strings.Contains(clean, "Cookie") {
+		t.Fatalf("clean html should drop selector match: %q", clean)
+	}
+	if !strings.Contains(clean, "Title") {
+		t.Fatalf("clean html should keep title: %q", clean)
+	}
+}
+
+func TestCleanHTMLWithInvalidSelector(t *testing.T) {
+	raw := `<html><body><div>Body</div></body></html>`
+	_, err := CleanHTMLWithOptions(raw, Options{
+		UseDefaultRules: false,
+		DropSelectors:   []string{"div["},
+		DropAriaHidden:  false,
+	})
+	if err == nil {
+		t.Fatal("expected error for invalid selector")
+	}
+}
