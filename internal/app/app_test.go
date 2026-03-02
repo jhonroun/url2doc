@@ -68,7 +68,7 @@ func TestRunCrawlsAndWritesMarkdown(t *testing.T) {
 		RenderTimeout:      5 * time.Second,
 		RenderRetryMax:     0,
 		RenderWaitMS:       0,
-		RespectRobots:      true,
+		RespectRobots:      false,
 		WriteRunReport:     true,
 	}
 

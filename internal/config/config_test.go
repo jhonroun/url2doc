@@ -27,6 +27,9 @@ func TestParseOK(t *testing.T) {
 	if got := len(cfg.TrackingParamPrefixes); got == 0 {
 		t.Fatal("TrackingParamPrefixes should have defaults")
 	}
+	if cfg.RobotsUserAgent == "" {
+		t.Fatal("RobotsUserAgent should have default value")
+	}
 }
 
 func TestParseRequiresStart(t *testing.T) {
@@ -58,5 +61,11 @@ func TestParseCustomTrackingPrefixes(t *testing.T) {
 	}
 	if got, want := len(cfg.TrackingParamPrefixes), 2; got != want {
 		t.Fatalf("len(TrackingParamPrefixes) = %d, want %d", got, want)
+	}
+}
+
+func TestParseRejectsEmptyRobotsUserAgent(t *testing.T) {
+	if _, err := Parse([]string{"--start", "https://example.com", "--robots-user-agent", "   "}); err == nil {
+		t.Fatal("Parse() expected error for empty --robots-user-agent")
 	}
 }

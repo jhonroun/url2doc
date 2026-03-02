@@ -44,6 +44,7 @@ type RunConfig struct {
 	RenderRetryMax        int      `json:"render_retry_max"`
 	RenderWaitMS          int      `json:"render_wait_ms"`
 	RespectRobots         bool     `json:"respect_robots"`
+	RobotsUserAgent       string   `json:"robots_user_agent"`
 }
 
 type RunStats struct {

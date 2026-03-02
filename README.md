@@ -50,6 +50,7 @@
    - `--render-retry-max`,
    - `--render-wait-ms`,
    - `--respect-robots`,
+   - `--robots-user-agent`,
    - `--write-run-report`.
 2. Базовый URL normalizer:
    - приведение scheme/host,
@@ -78,6 +79,11 @@
 8. Python render service (`FastAPI`) с endpoint-ами:
    - `GET /health`,
    - `POST /render`.
+   Поддерживаются backend-режимы рендера:
+   - `httpx` (быстрый fallback без браузера),
+   - `playwright` (рендер через Firefox),
+   - `camoufox` (через Firefox executable path Camoufox),
+   - `auto` (автовыбор, по умолчанию).
 9. Скрипты:
    - `scripts/bootstrap_render.ps1`,
    - `scripts/run_render.ps1`.
@@ -88,8 +94,8 @@
 
 Важно:
 
-- текущий Python render backend пока `stub-httpx` (получение HTML через HTTP-клиент);
-- интеграция именно с Camoufox будет добавлена следующим этапом без ломки контракта API.
+- браузерный backend требует установленных playwright browser binaries (`playwright install firefox`);
+- для режима `camoufox` укажи `URL2DOC_CAMOUFOX_EXECUTABLE_PATH`.
 
 ### Контракт `/render` (зафиксирован)
 
@@ -132,6 +138,13 @@ make setup
 make run-render
 ```
 
+Переменные окружения render service:
+
+- `URL2DOC_RENDER_BACKEND=auto|httpx|playwright|camoufox`
+- `URL2DOC_CAMOUFOX_EXECUTABLE_PATH=/path/to/firefox-or-camoufox`
+- `URL2DOC_BROWSER_HEADLESS=true|false`
+- `URL2DOC_RENDER_TIMEOUT_MS=25000`
+
 В другом терминале:
 
 ```powershell
@@ -147,6 +160,8 @@ go run ./cmd/url2doc `
   --max-pages 200 `
   --max-depth 3 `
   --max-variants-per-path 20 `
+  --respect-robots true `
+  --robots-user-agent "url2doc-bot" `
   --deny-path-prefix /search `
   --deny-path-prefix /tags
 ```

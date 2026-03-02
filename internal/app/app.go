@@ -18,6 +18,7 @@ import (
 	"git.lemtech.ru/rusernam/url2doc/internal/renderclient"
 	"git.lemtech.ru/rusernam/url2doc/internal/report"
 	"git.lemtech.ru/rusernam/url2doc/internal/rewrite"
+	"git.lemtech.ru/rusernam/url2doc/internal/robots"
 	"git.lemtech.ru/rusernam/url2doc/internal/urlfilter"
 	"git.lemtech.ru/rusernam/url2doc/internal/writeout"
 )
@@ -29,6 +30,7 @@ type stats struct {
 	skippedDepth     int
 	skippedHost      int
 	skippedDenyPath  int
+	skippedRobots    int
 	skippedVisited   int
 	skippedVariants  int
 	filteredTracking int
@@ -37,6 +39,7 @@ type stats struct {
 	normalizeErrors  int
 	rewriteErrors    int
 	reportErrors     int
+	robotsErrors     int
 }
 
 func Run(ctx context.Context, cfg config.Config) error {
@@ -53,6 +56,29 @@ func Run(ctx context.Context, cfg config.Config) error {
 		DropTrackingQuery:     cfg.DropTrackingQuery,
 		TrackingParamPrefixes: cfg.TrackingParamPrefixes,
 	}
+	var robotsChecker *robots.Checker
+	if cfg.RespectRobots {
+		robotsChecker = robots.NewChecker(cfg.RobotsUserAgent, cfg.RenderTimeout)
+	}
+
+	isAllowedByRobots := func(u *url.URL) bool {
+		if robotsChecker == nil {
+			return true
+		}
+		allowed, err := robotsChecker.Allowed(ctx, u)
+		if err != nil {
+			st.robotsErrors++
+			log.Printf("[robots_error] url=%s err=%v", u.String(), err)
+			return true
+		}
+		if !allowed {
+			st.skippedRobots++
+			log.Printf("[skip_robots] url=%s", u.String())
+			return false
+		}
+		return true
+	}
+
 	allowedHosts := make(map[string]struct{}, len(cfg.Starts))
 	for _, s := range cfg.Starts {
 		norm, err := normalize.NormalizeURL(s)
@@ -71,6 +97,10 @@ func Run(ctx context.Context, cfg config.Config) error {
 			st.filteredTracking++
 		}
 		norm = filtered.URL
+
+		if !isAllowedByRobots(norm) {
+			continue
+		}
 
 		allowedHosts[strings.ToLower(norm.Hostname())] = struct{}{}
 		if ok, reason := frontier.Enqueue(norm, 0); !ok {
@@ -96,6 +126,9 @@ func Run(ctx context.Context, cfg config.Config) error {
 		}
 		if cfg.MaxDepth >= 0 && item.Depth > cfg.MaxDepth {
 			st.skippedDepth++
+			continue
+		}
+		if !isAllowedByRobots(item.URL) {
 			continue
 		}
 
@@ -133,6 +166,9 @@ func Run(ctx context.Context, cfg config.Config) error {
 			st.filteredTracking++
 		}
 		finalURL = filteredFinal.URL
+		if !isAllowedByRobots(finalURL) {
+			continue
+		}
 
 		rewritten, err := rewrite.RewriteHTMLLinks(resp.HTML, finalURL, rewrite.Options{
 			OutDir:       cfg.OutDir,
@@ -207,6 +243,9 @@ func Run(ctx context.Context, cfg config.Config) error {
 		}
 
 		for _, target := range rewritten.InternalTargets {
+			if !isAllowedByRobots(target) {
+				continue
+			}
 			enqueued, reason := frontier.Enqueue(target, item.Depth+1)
 			if enqueued {
 				continue
@@ -267,6 +306,7 @@ func Run(ctx context.Context, cfg config.Config) error {
 				RenderRetryMax:        cfg.RenderRetryMax,
 				RenderWaitMS:          cfg.RenderWaitMS,
 				RespectRobots:         cfg.RespectRobots,
+				RobotsUserAgent:       cfg.RobotsUserAgent,
 			},
 			Stats: report.RunStats{
 				Rendered: st.rendered,
@@ -276,15 +316,17 @@ func Run(ctx context.Context, cfg config.Config) error {
 					"depth":                 st.skippedDepth,
 					"host":                  st.skippedHost,
 					"denied_path":           st.skippedDenyPath,
+					"robots_txt":            st.skippedRobots,
 					"visited":               st.skippedVisited,
 					"max_variants_per_path": st.skippedVariants,
 				},
 				Errors: map[string]int{
-					"render":    st.renderErrors,
-					"write":     st.writeErrors,
-					"normalize": st.normalizeErrors,
-					"rewrite":   st.rewriteErrors,
-					"report":    st.reportErrors,
+					"render":       st.renderErrors,
+					"write":        st.writeErrors,
+					"normalize":    st.normalizeErrors,
+					"rewrite":      st.rewriteErrors,
+					"report":       st.reportErrors,
+					"robots_fetch": st.robotsErrors,
 				},
 				Filtered: map[string]int{
 					"tracking_query": st.filteredTracking,
@@ -304,8 +346,8 @@ func Run(ctx context.Context, cfg config.Config) error {
 		}
 	}
 
-	log.Printf("[summary] rendered=%d saved=%d skipped_exists=%d skipped_depth=%d skipped_host=%d skipped_deny_path=%d skipped_visited=%d skipped_variants=%d filtered_tracking=%d render_errors=%d write_errors=%d normalize_errors=%d rewrite_errors=%d report_errors=%d pages=%d edges=%d",
-		st.rendered, st.saved, st.skippedExists, st.skippedDepth, st.skippedHost, st.skippedDenyPath, st.skippedVisited, st.skippedVariants, st.filteredTracking, st.renderErrors, st.writeErrors, st.normalizeErrors, st.rewriteErrors, st.reportErrors, len(pages), len(edges))
+	log.Printf("[summary] rendered=%d saved=%d skipped_exists=%d skipped_depth=%d skipped_host=%d skipped_deny_path=%d skipped_robots=%d skipped_visited=%d skipped_variants=%d filtered_tracking=%d render_errors=%d write_errors=%d normalize_errors=%d rewrite_errors=%d report_errors=%d robots_errors=%d pages=%d edges=%d",
+		st.rendered, st.saved, st.skippedExists, st.skippedDepth, st.skippedHost, st.skippedDenyPath, st.skippedRobots, st.skippedVisited, st.skippedVariants, st.filteredTracking, st.renderErrors, st.writeErrors, st.normalizeErrors, st.rewriteErrors, st.reportErrors, st.robotsErrors, len(pages), len(edges))
 
 	if st.saved == 0 && st.renderErrors > 0 {
 		return fmt.Errorf("crawl finished with render errors and no saved pages")

@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-03-03
+
+- Добавлен модуль `internal/robots` с кэшем `robots.txt`-правил и поддержкой `Allow/Disallow` для user-agent.
+- `internal/app` интегрирован с `robots.txt`: проверки выполняются для start URL, dequeued URL, final URL после redirect и внутренних ссылок перед enqueue.
+- Расширены метрики и `run-report.json`: добавлены `skipped.robots_txt` и `errors.robots_fetch`.
+- `internal/config` расширен флагом `--robots-user-agent`; добавлена валидация и тесты парсинга.
+- Python render service обновлен: режимы backend `auto|httpx|playwright|camoufox`, health сообщает активный backend.
+- Для browser backend добавлен Playwright-рендер (Firefox), поддержка `URL2DOC_CAMOUFOX_EXECUTABLE_PATH`, `URL2DOC_BROWSER_HEADLESS`, `URL2DOC_RENDER_BACKEND`.
+- В `python/render_service/requirements.txt` добавлен `playwright`; `scripts/bootstrap_render.ps1` теперь устанавливает Firefox browser binaries.
+- README обновлен под новый backend-режим render service и robots-флаги.
+
 ## 2026-03-02
 
 - Исправлена опечатка в [README.md](C:/Projects/GO/url2doc/README.md): `srcipts` -> `scripts`.

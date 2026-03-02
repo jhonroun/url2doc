@@ -24,6 +24,7 @@ type Config struct {
 	RenderRetryMax        int
 	RenderWaitMS          int
 	RespectRobots         bool
+	RobotsUserAgent       string
 	WriteRunReport        bool
 }
 
@@ -64,6 +65,7 @@ func Parse(args []string) (Config, error) {
 	fs.IntVar(&cfg.RenderRetryMax, "render-retry-max", 2, "Render retries for timeout/5xx.")
 	fs.IntVar(&cfg.RenderWaitMS, "render-wait-ms", 1500, "Render wait in milliseconds.")
 	fs.BoolVar(&cfg.RespectRobots, "respect-robots", true, "Respect robots.txt directives.")
+	fs.StringVar(&cfg.RobotsUserAgent, "robots-user-agent", "url2doc-bot", "User-Agent value for robots.txt checks.")
 	fs.BoolVar(&cfg.WriteRunReport, "write-run-report", true, "Write run-report.json in output directory.")
 
 	if err := fs.Parse(args); err != nil {
@@ -109,6 +111,9 @@ func Parse(args []string) (Config, error) {
 	}
 	if cfg.RenderWaitMS < 0 {
 		return Config{}, fmt.Errorf("invalid --render-wait-ms: %d", cfg.RenderWaitMS)
+	}
+	if strings.TrimSpace(cfg.RobotsUserAgent) == "" {
+		return Config{}, errors.New("invalid --robots-user-agent: cannot be empty")
 	}
 	return cfg, nil
 }
