@@ -279,3 +279,34 @@ Allow: /public/
 		t.Fatalf("expected run-report.md, stat error = %v", err)
 	}
 }
+
+func TestRunReturnsHelpfulErrorWhenRenderServiceUnavailable(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	renderURL := server.URL
+	server.Close()
+
+	cfg := config.Config{
+		Starts:             []string{"https://example.com/docs"},
+		OutDir:             t.TempDir(),
+		RenderEndpoint:     renderURL,
+		Concurrency:        1,
+		MaxPages:           1,
+		MaxDepth:           1,
+		MaxVariantsPerPath: 30,
+		DropTrackingQuery:  true,
+		CleanerUseDefaults: true,
+		RenderTimeout:      2 * time.Second,
+		RenderRetryMax:     0,
+		RenderWaitMS:       0,
+		RespectRobots:      false,
+		WriteRunReport:     false,
+	}
+
+	err := Run(context.Background(), cfg)
+	if err == nil {
+		t.Fatal("Run() expected error")
+	}
+	if !strings.Contains(err.Error(), "render service unavailable at") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}

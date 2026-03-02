@@ -63,3 +63,15 @@ func TestToFilePathSanitizeHostPort(t *testing.T) {
 		t.Fatalf("ToFilePath() = %q, expected prefix %q", got, wantPart)
 	}
 }
+
+func TestToFilePathNoDuplicateHostWhenOutDirMatchesHost(t *testing.T) {
+	u := mustURL(t, "https://example.com/docs/")
+	got, err := ToFilePath("example.com", u)
+	if err != nil {
+		t.Fatalf("ToFilePath() error = %v", err)
+	}
+	want := filepath.Join("example.com", "docs", "index.md")
+	if got != want {
+		t.Fatalf("ToFilePath() = %q, want %q", got, want)
+	}
+}

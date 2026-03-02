@@ -11,6 +11,8 @@ import (
 	"time"
 )
 
+var ErrServiceUnavailable = errors.New("render service unavailable")
+
 type RenderRequest struct {
 	URL              string `json:"url"`
 	WaitMS           int    `json:"wait_ms,omitempty"`
@@ -84,7 +86,7 @@ func (c *Client) doOnce(ctx context.Context, req RenderRequest) (RenderResponse,
 		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 			return RenderResponse{}, true, fmt.Errorf("render request timeout: %w", err)
 		}
-		return RenderResponse{}, true, fmt.Errorf("render request failed: %w", err)
+		return RenderResponse{}, true, fmt.Errorf("%w: endpoint=%s: %v", ErrServiceUnavailable, c.endpoint, err)
 	}
 	defer httpResp.Body.Close()
 

@@ -3,6 +3,7 @@ package renderclient
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -80,5 +81,20 @@ func TestRenderNoRetryOn4xx(t *testing.T) {
 	}
 	if got, want := atomic.LoadInt32(&calls), int32(1); got != want {
 		t.Fatalf("calls = %d, want %d", got, want)
+	}
+}
+
+func TestRenderMarksUnavailableService(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	url := server.URL
+	server.Close()
+
+	c := New(url, time.Second, 0)
+	_, err := c.Render(context.Background(), RenderRequest{URL: "https://example.com/docs"})
+	if err == nil {
+		t.Fatal("Render() expected error")
+	}
+	if !errors.Is(err, ErrServiceUnavailable) {
+		t.Fatalf("expected ErrServiceUnavailable, got %v", err)
 	}
 }

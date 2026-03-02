@@ -1,6 +1,59 @@
 package config
 
-import "testing"
+import (
+	"errors"
+	"flag"
+	"testing"
+)
+
+func TestParseWithPositionalStartDefaults(t *testing.T) {
+	cfg, err := Parse([]string{"https://example.com/docs"})
+	if err != nil {
+		t.Fatalf("Parse() error = %v", err)
+	}
+	if got, want := len(cfg.Starts), 1; got != want {
+		t.Fatalf("len(Starts) = %d, want %d", got, want)
+	}
+	if got, want := cfg.OutDir, "example.com"; got != want {
+		t.Fatalf("OutDir = %q, want %q", got, want)
+	}
+	if got, want := cfg.MaxDepth, 50; got != want {
+		t.Fatalf("MaxDepth = %d, want %d", got, want)
+	}
+}
+
+func TestParseWithMultipleStartsDefaultsToVault(t *testing.T) {
+	cfg, err := Parse([]string{"--start", "https://example.com/docs", "--start", "https://example.com/api"})
+	if err != nil {
+		t.Fatalf("Parse() error = %v", err)
+	}
+	if got, want := cfg.OutDir, "./vault"; got != want {
+		t.Fatalf("OutDir = %q, want %q", got, want)
+	}
+}
+
+func TestParseWithExplicitOut(t *testing.T) {
+	cfg, err := Parse([]string{"https://example.com", "--out", "./out"})
+	if err != nil {
+		t.Fatalf("Parse() error = %v", err)
+	}
+	if got, want := cfg.OutDir, "./out"; got != want {
+		t.Fatalf("OutDir = %q, want %q", got, want)
+	}
+}
+
+func TestParseAllowsFlagsAfterPositionalStart(t *testing.T) {
+	cfg, err := Parse([]string{"https://example.com", "--max-depth", "3", "--out", "./docs"})
+	if err != nil {
+		t.Fatalf("Parse() error = %v", err)
+	}
+	if got, want := cfg.MaxDepth, 3; got != want {
+		t.Fatalf("MaxDepth = %d, want %d", got, want)
+	}
+	if got, want := cfg.OutDir, "./docs"; got != want {
+		t.Fatalf("OutDir = %q, want %q", got, want)
+	}
+}
 
 func TestParseOK(t *testing.T) {
 	cfg, err := Parse([]string{
@@ -33,22 +86,25 @@ func TestParseOK(t *testing.T) {
 	if !cfg.CleanerUseDefaults {
 		t.Fatal("CleanerUseDefaults = false, want true by default")
 	}
+	if !cfg.AutoRenderService {
+		t.Fatal("AutoRenderService = false, want true by default")
+	}
 }
 
 func TestParseRequiresStart(t *testing.T) {
 	if _, err := Parse([]string{}); err == nil {
-		t.Fatal("Parse() expected error for missing --start")
+		t.Fatal("Parse() expected error for missing start URL")
 	}
 }
 
 func TestParseRejectsInvalidConcurrency(t *testing.T) {
-	if _, err := Parse([]string{"--start", "https://example.com", "--concurrency", "0"}); err == nil {
+	if _, err := Parse([]string{"https://example.com", "--concurrency", "0"}); err == nil {
 		t.Fatal("Parse() expected error for invalid --concurrency")
 	}
 }
 
 func TestParseRejectsInvalidMaxDepth(t *testing.T) {
-	if _, err := Parse([]string{"--start", "https://example.com", "--max-depth", "-2"}); err == nil {
+	if _, err := Parse([]string{"https://example.com", "--max-depth", "-2"}); err == nil {
 		t.Fatal("Parse() expected error for invalid --max-depth")
 	}
 }
@@ -96,5 +152,32 @@ func TestParseCleanerFlags(t *testing.T) {
 	}
 	if got, want := len(cfg.CleanerDropSelectors), 1; got != want {
 		t.Fatalf("len(CleanerDropSelectors) = %d, want %d", got, want)
+	}
+}
+
+func TestParseVersionWithoutStart(t *testing.T) {
+	cfg, err := Parse([]string{"--version"})
+	if err != nil {
+		t.Fatalf("Parse() error = %v", err)
+	}
+	if !cfg.ShowVersion {
+		t.Fatal("ShowVersion expected true")
+	}
+}
+
+func TestParseHelpReturnsErrHelp(t *testing.T) {
+	_, err := Parse([]string{"--help"})
+	if !errors.Is(err, flag.ErrHelp) {
+		t.Fatalf("expected flag.ErrHelp, got %v", err)
+	}
+}
+
+func TestParseAutoRenderServiceFlag(t *testing.T) {
+	cfg, err := Parse([]string{"https://example.com", "--auto-render-service=false"})
+	if err != nil {
+		t.Fatalf("Parse() error = %v", err)
+	}
+	if cfg.AutoRenderService {
+		t.Fatal("AutoRenderService expected false")
 	}
 }

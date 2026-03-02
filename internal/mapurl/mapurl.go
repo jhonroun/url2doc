@@ -17,7 +17,11 @@ func ToFilePath(baseOutDir string, u *url.URL) (string, error) {
 		return "", errors.New("baseOutDir is required")
 	}
 
-	parts := []string{baseOutDir, sanitizeHost(u.Host)}
+	hostDir := sanitizeHost(u.Host)
+	parts := []string{baseOutDir}
+	if !outDirAlreadyHost(baseOutDir, hostDir) {
+		parts = append(parts, hostDir)
+	}
 	segments := pathSegments(u.Path)
 	fileName := "index.md"
 
@@ -87,4 +91,12 @@ func sanitizeFileBase(name string) string {
 func hash8(in string) string {
 	sum := sha1.Sum([]byte(in))
 	return hex.EncodeToString(sum[:])[:8]
+}
+
+func outDirAlreadyHost(baseOutDir, hostDir string) bool {
+	if hostDir == "" {
+		return false
+	}
+	baseName := filepath.Base(filepath.Clean(baseOutDir))
+	return strings.EqualFold(baseName, hostDir)
 }

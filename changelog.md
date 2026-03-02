@@ -2,6 +2,21 @@
 
 ## 2026-03-03
 
+- CLI: добавлены `--version`/`-v`, позиционный стартовый URL и расширенный `--help` с примерами.
+- CLI-парсер обновлен: флаги корректно обрабатываются даже после позиционного URL (например `url2doc https://example.com --out ./docs`).
+- Дефолт `--max-depth` установлен в `50`.
+- Дефолтный `--out` для одного стартового URL теперь формируется как `<host>` (например `example.com`), для нескольких стартов остается `./vault`.
+- `internal/mapurl` обновлен: устранено дублирование host в путях (`example.com/example.com/...`), если `--out` уже равен host.
+- `Makefile` обновлен: цель `build` кроссплатформенная (Windows/POSIX) и собирает бинарник в каталог `bin`.
+- Обновлен `.gitignore`: добавлены корневые build-артефакты `url2doc` и `url2doc.exe`.
+- README полностью обновлен под фактический рабочий сценарий запуска и текущие значения по умолчанию.
+- Улучшена диагностика недоступного render service: при `dial tcp ... refused` возвращается явная ошибка с endpoint и инструкцией запуска `make run-render`/`scripts/run_render.ps1`.
+- Добавлены тесты на классификацию `render service unavailable` в `internal/renderclient` и на человекочитаемую ошибку верхнего уровня в `internal/app`.
+- Добавлен автоподъем локального render service из Go CLI (`internal/renderservice`): при недоступном localhost endpoint утилита сама поднимает `uvicorn` и ожидает `/health`.
+- При первом запуске auto-start выполняет bootstrap окружения (`scripts/bootstrap_render.ps1` на Windows).
+- Добавлен флаг `--auto-render-service` (default `true`) для явного отключения автостарта.
+- `run-report.json` расширен полем `config.auto_render_service`.
+
 - Добавлен модуль `internal/robots` с кэшем `robots.txt`-правил и поддержкой `Allow/Disallow` для user-agent.
 - `internal/app` интегрирован с `robots.txt`: проверки выполняются для start URL, dequeued URL, final URL после redirect и внутренних ссылок перед enqueue.
 - Расширены метрики и `run-report.json`: добавлены `skipped.robots_txt` и `errors.robots_fetch`.

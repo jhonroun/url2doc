@@ -1,550 +1,100 @@
-Ниже — цель проекта, требования, архитектура и поэтапный план реализации. Пишу так, чтобы это можно было сразу положить в `README.md`/ТЗ и по нему делать разработку.
+# url2doc
 
----
+`url2doc` - CLI-утилита на Go для обхода документации (same-host), рендера HTML через Python render service и сохранения контента в Markdown с локальной перелинковкой.
 
-## Цель проекта
+## Что делает
 
-Сделать **краулер документации** для одного домена (same host), который:
+- обходит сайт в ширину (BFS), начиная с одного или нескольких URL;
+- рендерит страницы через `POST /render` (FastAPI service в `python/render_service`);
+- конвертирует HTML в Markdown;
+- переписывает внутренние ссылки в относительные пути к локальным `.md`;
+- пишет артефакты: `sitemap.md`, `graph.json`, `run-report.json`, `run-report.md`.
 
-1. Обходит страницы документации, начиная с одной или нескольких стартовых ссылок.
-2. Для каждой страницы получает **отрендеренный HTML после выполнения JavaScript** через внешний рендер-сервис (Python REST proxy с Camoufox).
-3. Преобразует содержимое страницы в **Markdown**, сохраняя структуру (заголовки, списки, таблицы, блоки кода, ссылки).
-4. Сохраняет результат на диск в виде **каталога взаимосвязанных `.md` файлов**, где:
+## Быстрый старт
 
-   * каждая внутренняя ссылка переписана на относительный путь к соответствующему `.md`;
-   * якоря `#...` сохраняются;
-   * варианты страниц, которые реально отличаются из-за `query` параметров, **тоже сохраняются** как отдельные MD.
-5. Добавляет в начало каждого `.md` компактный **фронтматтер в виде HTML-комментария** с источником и метаданными.
-6. Итоговый каталог должен быть удобен для работы с LLM: локальная навигация, линковка, возможность скормить конкретный md/подкаталог, плюс опционально индекс/граф для быстрых переходов.
-
-Ключевой результат: **“локальный vault” документации** в Markdown, который можно использовать для RAG, поиска, оффлайн-чтения и “объясни мне этот раздел” без зависимости от сайта.
-
-## Как это работает
-
-1. go сервис поднимает python прокси лежащий в каталоге scripts. Если это первый запуск, то устанавливаются все необходимые зависимости.
-2. компиляция через make
-3. все обложено тестами.
-4. утилита на go на вход принимает url, если задано, то еще и folderpath. если folderpath не указан, то в текущем каталоге создается каталог sitename в который помещаются результирующие файлы.
-5. проект полностью проходит go vet и тесты.
-6. при разработке использовать правило атомарных коммитов. с сообщением что сделано, а не почему. 1 коммит - 1 пуш.
-
----
-
-## Текущий статус реализации (MVP scaffold)
-
-Реализовано на 2026-03-02:
-
-1. Go CLI-каркас (`cmd/url2doc`) с флагами:
-   - `--start` (повторяемый),
-   - `--out`,
-   - `--render-url`,
-   - `--concurrency`,
-   - `--max-pages`,
-   - `--max-depth`,
-   - `--max-variants-per-path`,
-   - `--deny-path-prefix` (повторяемый),
-   - `--drop-tracking-query`,
-   - `--tracking-param-prefix` (повторяемый),
-   - `--cleaner-use-default-rules`,
-   - `--cleaner-drop-tag` (повторяемый),
-   - `--cleaner-drop-hint` (повторяемый),
-   - `--cleaner-drop-selector` (повторяемый),
-   - `--overwrite`,
-   - `--render-timeout`,
-   - `--render-retry-max`,
-   - `--render-wait-ms`,
-   - `--respect-robots`,
-   - `--robots-user-agent`,
-   - `--write-run-report`.
-2. Базовый URL normalizer:
-   - приведение scheme/host,
-   - сортировка query,
-   - удаление fragment,
-   - фильтрация `mailto:`, `tel:`, `javascript:`, `#...`.
-3. HTTP client Go -> Python `/render` с retry на timeout/5xx.
-4. Базовый цикл краулинга (BFS):
-   - очередь URL (`frontier`),
-   - `visited`,
-   - лимит `maxVariantsPerPath`,
-   - same-host фильтрация,
-   - извлечение ссылок из HTML.
-5. Запись markdown в `vault/<host>/...`:
-   - преобразование HTML -> Markdown,
-   - детерминированный `URL -> filepath`,
-   - frontmatter-комментарий с метаданными.
-6. Link rewrite для внутренних ссылок:
-   - внутренние `href` переписываются в относительные пути до `.md`,
-   - фрагменты `#anchor` сохраняются,
-   - внешние ссылки остаются без изменений.
-7. Генерация артефактов навигации:
-   - `sitemap.md`,
-   - `graph.json`,
-   - `run-report.json` (сводка запуска, причины skip/error, примененный конфиг),
-   - `run-report.md` (человекочитаемая сводка запуска).
-8. Базовая очистка docs-layout перед конвертацией в markdown:
-   - удаление `nav/aside/header/footer/script/style/noscript/template/svg`,
-   - удаление типичного шумового UI по `class/id/role` (`sidebar`, `toc`, `breadcrumbs`, `menu` и т.п.).
-   - поддержка кастомных override-правил через CLI (`--cleaner-drop-tag`, `--cleaner-drop-hint`, `--cleaner-drop-selector`).
-9. Python render service (`FastAPI`) с endpoint-ами:
-   - `GET /health`,
-   - `POST /render`.
-   Поддерживаются backend-режимы рендера:
-   - `httpx` (быстрый fallback без браузера),
-   - `playwright` (рендер через Firefox),
-   - `camoufox` (прямой запуск через Python API `camoufox.AsyncCamoufox`; при отсутствии пакета fallback через `executable_path`),
-   - `auto` (автовыбор, по умолчанию, цепочка fallback: `camoufox -> playwright -> httpx`).
-10. Скрипты:
-   - `scripts/bootstrap_render.ps1`,
-   - `scripts/run_render.ps1`,
-   - `scripts/smoke_render_camoufox.ps1`.
-11. Quality gates:
-   - `go test ./...`,
-   - `go vet ./...`,
-   - базовая проверка синтаксиса Python.
-
-Важно:
-
-- браузерный backend требует установленных playwright browser binaries (`playwright install firefox`);
-- для режима `camoufox` достаточно установленного Python пакета `camoufox`; `URL2DOC_CAMOUFOX_EXECUTABLE_PATH` нужен только как override/fallback.
-
-### Контракт `/render` (зафиксирован)
-
-`POST /render`
-
-Request:
-
-```json
-{
-  "url": "https://example.com/docs",
-  "wait_ms": 1500,
-  "scroll": false,
-  "user_agent_profile": "default"
-}
-```
-
-Response:
-
-```json
-{
-  "request_url": "https://example.com/docs",
-  "final_url": "https://example.com/docs",
-  "status": 200,
-  "content_type": "text/html; charset=utf-8",
-  "title": "Docs",
-  "html": "<html>...</html>"
-}
-```
-
-Ошибки:
-
-- `504`: timeout рендера;
-- `502`: upstream/network ошибка внутри render service;
-- `422`: невалидный JSON body.
-
-### Быстрый старт (текущее состояние)
+1. Подготовить Python окружение render service (первый запуск):
 
 ```powershell
 make setup
-make run-render
 ```
 
-Smoke-проверка camoufox backend:
+2. Собрать бинарник в `bin`:
+
+```powershell
+make build
+```
+
+3. Запустить краулер:
+
+```powershell
+./bin/url2doc https://example.com
+```
+
+Ожидаемое поведение по умолчанию:
+
+- `--max-depth=50`;
+- выходной каталог: `example.com` (для одного стартового URL);
+- локальный render service на `127.0.0.1:8000` поднимается автоматически, если не запущен;
+- для нескольких `--start` без `--out` используется `./vault`.
+
+## CLI
+
+Показать help:
+
+```powershell
+url2doc --help
+```
+
+Показать версию:
+
+```powershell
+url2doc --version
+# или
+url2doc -v
+```
+
+Примеры:
+
+```powershell
+url2doc https://example.com
+url2doc https://example.com --max-pages 500 --max-depth 5
+url2doc --start https://example.com/docs --start https://example.com/api --out ./vault
+```
+
+## Основные флаги
+
+- `--start` (repeatable) - стартовые URL;
+- позиционный `<start_url>` - альтернативный короткий формат старта;
+- `--out` - выходной каталог;
+- `--render-url` - endpoint render service (default: `http://127.0.0.1:8000/render`);
+- `--auto-render-service` - автостарт локального render service (default: `true`);
+- `--concurrency` - число параллельных workers;
+- `--max-pages` - лимит сохраненных страниц;
+- `--max-depth` - глубина обхода (`-1` = без лимита);
+- `--max-variants-per-path` - лимит query-вариантов на путь;
+- `--deny-path-prefix` (repeatable) - фильтрация path;
+- `--drop-tracking-query`, `--tracking-param-prefix` (repeatable) - фильтрация tracking query;
+- `--respect-robots`, `--robots-user-agent` - учет `robots.txt`;
+- `--write-run-report` - запись run report артефактов.
+
+Полный список всегда доступен через `url2doc --help`.
+
+Примечание:
+
+- если `--render-url` указывает не на localhost, автостарт не выполняется;
+- ручной запуск по-прежнему доступен: `make run-render`.
+
+## Проверки качества
+
+```powershell
+go fmt ./...
+go test ./...
+go vet ./...
+python -m py_compile python/render_service/app.py
+```
+
+## Smoke для camoufox backend
 
 ```powershell
 make smoke-render-camoufox
 ```
-
-Переменные окружения render service:
-
-- `URL2DOC_RENDER_BACKEND=auto|httpx|playwright|camoufox`
-- `URL2DOC_CAMOUFOX_EXECUTABLE_PATH=/path/to/firefox-or-camoufox` (опционально, override/fallback для camoufox backend)
-- `URL2DOC_BROWSER_HEADLESS=true|false`
-- `URL2DOC_RENDER_TIMEOUT_MS=25000`
-
-Полезно для диагностики:
-
-- `GET /health` показывает `mode`, выбранный `backend` и детали недоступности backend-ов.
-
-В другом терминале:
-
-```powershell
-go run ./cmd/url2doc --start https://example.com/docs
-```
-
-Пример с явными лимитами:
-
-```powershell
-go run ./cmd/url2doc `
-  --start https://example.com/docs `
-  --out ./vault `
-  --max-pages 200 `
-  --max-depth 3 `
-  --max-variants-per-path 20 `
-  --cleaner-use-default-rules true `
-  --cleaner-drop-hint "cookie-banner" `
-  --cleaner-drop-selector ".announcement, .feedback-widget" `
-  --respect-robots true `
-  --robots-user-agent "url2doc-bot" `
-  --deny-path-prefix /search `
-  --deny-path-prefix /tags
-```
-
----
-
-## Границы и принципы
-
-### Обход
-
-* Разрешены только ссылки **на тот же host**, что у стартового URL (same host).
-* Игнорируются схемы/протоколы: `mailto:`, `tel:`, `javascript:`, пустые `#...`.
-* Внешние ссылки сохраняются как внешние (не краулим).
-
-### Query параметры
-
-* Нельзя выкидывать query полностью: страницы могут реально отличаться.
-* Нужно сохранять разные URL с query как разные документы.
-* При этом должны быть **предохранители** от бесконечного разрастания (фильтры/лимиты), потому что даже в документации могут быть “ловушки” типа поиска, сортировок, пагинации.
-
-### Кэш
-
-* Отдельная система кэша не требуется.
-* Допускается простейшая оптимизация: “если файл уже существует — не перерендеривать”.
-
-### Выходные данные
-
-* Папка `vault/<host>/...` с `.md` файлами и служебными файлами индексации (опционально).
-
----
-
-## Архитектура
-
-Проект состоит из двух сервисов/компонентов:
-
-### 1) Python Render Service (Camoufox Proxy)
-
-Назначение: получить “финальный DOM” страницы так, как его видит пользовательский браузер (JS, SPA, lazy-load).
-
-Функции:
-
-* открыть URL в Camoufox;
-* дождаться загрузки (по таймауту/idle/селектору);
-* вернуть HTML и метаданные.
-
-Интерфейс (предлагаемый):
-
-* `POST /render`
-* request: `{ "url": "...", "wait_ms": 0.., "scroll": true/false, "user_agent_profile": "...", ... }`
-* response:
-
-  ```json
-  {
-    "request_url": "...",
-    "final_url": "...",
-    "status": 200,
-    "content_type": "text/html; charset=utf-8",
-    "title": "...",
-    "html": "<html>...</html>"
-  }
-  ```
-
-Опционально:
-
-* `article_html` (если на стороне Python вырезать main content) — но это необязательно.
-* `links` — список ссылок из DOM. Но Go может извлечь их сам.
-
-### 2) Go Crawler + Markdown Vault Builder
-
-Назначение: управление обходом, дедуп, правила, преобразование HTML→MD, переписывание ссылок, запись файлов.
-
-Основные модули:
-
-1. **Frontier / Queue**
-
-   * очередь URL на обход (BFS по умолчанию);
-   * хранение `visited` (по storage key, см. ниже).
-
-2. **URL Normalizer**
-
-   * нормализация scheme/host/path
-   * нормализация query (стабильный порядок параметров)
-   * удаление “шума” из query *не делаем безоговорочно*, потому что query может менять контент.
-   * при желании: “мягкие правила” удаления трекинга (`utm_*`) — но только если ты это решишь включить.
-
-3. **Guards / Stop Criteria**
-
-   * `maxPages` — потолок общего числа сохранённых страниц;
-   * `maxVariantsPerPath` — потолок количества разных query-вариантов для одного и того же path;
-   * `maxDepth` (опционально, можно выключить);
-   * таймауты рендера/обработки.
-
-4. **Renderer Client**
-
-   * HTTP клиент к Python `/render`
-   * ретраи по сетевым ошибкам/5xx ограниченно
-   * лимит параллельности (Camoufox тяжёлый)
-
-5. **Extractor**
-
-   * задача: из HTML выделить полезный контент.
-   * варианты:
-
-     * A: Mozilla Readability (предпочтительно для доков)
-     * B: простой “cleaner” (убрать nav/footer/aside по тегам/классам)
-   * желательно оставить в коде возможность переключить extractor.
-
-6. **HTML→Markdown Converter**
-
-   * конвертация очищенного HTML в MD
-   * дополнительные правила:
-
-     * нормализовать заголовки
-     * сохранять code fences с языком, если можно определить
-     * аккуратно работать с таблицами
-     * фиксить “битые” ссылки/изображения
-
-7. **Link Rewriter**
-
-   * парсит markdown или ещё лучше: работает на HTML до конвертации (меньше боли).
-   * переписывает href внутренних ссылок в относительные `.md` пути
-   * учитывает:
-
-     * абсолютные и относительные ссылки
-     * `..` сегменты
-     * якоря `#...`
-     * query → суффикс хэша
-
-8. **Path Mapper (URL → filepath)**
-
-   * отображает URL на путь файла в vault.
-   * требования:
-
-     * детерминированно
-     * коллизий минимум
-     * query учитывается
-
-9. **Writer**
-
-   * создаёт папки
-   * пишет `.md` файлы
-   * добавляет фронтматтер-комментарий
-
-10. **Index/Graph (опционально, но очень полезно)**
-
-* `sitemap.md` — список страниц (title + путь)
-* `graph.json` — ребра ссылок (для навигации/аналитики)
-
----
-
-## Правила ключей: storage key и limits (главное)
-
-### Storage key (что считаем уникальным документом)
-
-**Нормализованный полный URL включая query.**
-
-То есть `https://host/docs/page?tab=a` и `...?tab=b` — разные документы.
-
-### Ограничение вариативности query
-
-Чтобы не улететь в бесконечность, вводится лимит:
-
-* `variantsPerPath[path] <= maxVariantsPerPath`
-
-Где `path` — это нормализованный путь без query.
-Таким образом query сохраняется, но не позволяет одному “узкому месту” породить десятки тысяч вариантов.
-
----
-
-## Маппинг URL → файл
-
-Базовый путь:
-
-* `https://host/a/b/` → `vault/host/a/b/index.md`
-* `https://host/a/b` → `vault/host/a/b.md` (или тоже `index.md` — выбрать один стиль и придерживаться)
-
-С query:
-
-* `https://host/a/b?tab=api&lang=en`
-  → `vault/host/a/b.q-<hash8>.md`
-
-Где `<hash8>` — короткий стабильный хэш от **нормализованной строки query** (например `tab=api&lang=en` в отсортированном виде).
-
-Якорь `#x` в ссылках превращается в:
-
-* `./b.q-xxxx.md#x`
-
----
-
-## Формат фронтматтера (без YAML)
-
-В начале каждого файла:
-
-```md
-<!--
-source: https://host/a/b?tab=api
-final_url: https://host/a/b?tab=api
-fetched_at: 2026-03-02T13:10:00+01:00
-title: ...
-content_type: text/html
--->
-# Заголовок
-...
-```
-
----
-
-## План реализации (по этапам)
-
-### Этап 0. Репозиторий и базовая структура
-
-* Создать mono-repo или два проекта (Python и Go рядом).
-* Прописать единый протокол `/render`.
-* Подготовить примеры запуска (локально).
-
-**Выход:** пустые сервисы, “hello world”, проверка связи.
-
----
-
-### Этап 1. Python Render Proxy (минимальный)
-
-* FastAPI/Flask endpoint `POST /render`.
-* Camoufox:
-
-  * запуск браузера/контекста
-  * открыть URL
-  * ожидание: “DOMContentLoaded + небольшой sleep” или “network idle”
-  * получить `outerHTML`
-  * вернуть `final_url`, `title`, `content_type` (можно определить через response headers либо через evaluate)
-* Добавить таймаут на страницу (например 25 секунд).
-* Добавить лимит параллельности внутри сервиса (семафор), чтобы не положить машину.
-
-**Выход:** ручной тест: дергаешь `/render`, получаешь HTML.
-
----
-
-### Этап 2. Go: URL нормализация + очередь + same-host фильтр
-
-* Реализовать:
-
-  * нормализацию URL
-  * правила игнора `mailto:`, `tel:`, `javascript:`, `#`
-  * проверку same host
-* Frontier:
-
-  * `visited` (map)
-  * очередь (slice/chan)
-* Параметры запуска: `--start`, `--out`, `--max-pages`, `--max-variants-per-path`, `--concurrency`.
-
-**Выход:** краулер может собирать список URL (пока без рендера), отбрасывая лишнее.
-
----
-
-### Этап 3. Go: интеграция с рендером (Python)
-
-* Реализовать HTTP-клиент к `/render`.
-* Параллельная обработка с `concurrency` и семафором.
-* Обработка ошибок:
-
-  * 4xx: не ретраим
-  * 5xx/timeout: ограниченные ретраи
-* Сохранение “сырых” данных пока не нужно.
-
-**Выход:** Go получает финальный HTML по URL.
-
----
-
-### Этап 4. Извлечение ссылок из HTML
-
-* Парсить HTML (Go html tokenizer/DOM).
-* Извлекать `a[href]`, нормализовать относительно `final_url`.
-* Добавлять в очередь только same host.
-* Сразу считать `edges` (для будущего `graph.json`).
-
-**Выход:** краулер реально обходит сайт по ссылкам, но пока не пишет md.
-
----
-
-### Этап 5. Extractor + HTML→Markdown
-
-* Встроить Readability (или иной extractor).
-* Получить `content_html`.
-* Конвертировать в markdown выбранной библиотекой.
-* Первично убедиться, что таблицы/код/заголовки приемлемы.
-
-**Выход:** на одном URL получать “нормальный md” в памяти.
-
----
-
-### Этап 6. Link rewriting + URL→filepath mapping
-
-* Реализовать mapping URL → filepath (включая query hash).
-* Реализовать переписывание ссылок:
-
-  * в идеале править HTML `href` до конвертации (так проще)
-  * или после конвертации аккуратно править md-ссылки (сложнее, но тоже можно)
-* Убедиться, что:
-
-  * ссылки становятся относительными
-  * якоря сохраняются
-
-**Выход:** локально кликабельные связи между md файлами.
-
----
-
-### Этап 7. Writer + фронтматтер
-
-* Писать файлы в `vault/<host>/...`.
-* Добавлять фронтматтер-комментарий.
-* Если файл существует — по умолчанию пропускать (опционально флаг `--overwrite`).
-
-**Выход:** создаётся “vault” со страницами.
-
----
-
-### Этап 8. Предохранители и “не знать заранее”
-
-* Включить:
-
-  * `maxPages`
-  * `maxVariantsPerPath`
-  * (опционально) `maxDepth`
-* Логи и отчёт:
-
-  * сколько сохранено
-  * сколько пропущено и почему (не тот host, лимит вариантов, ошибка рендера)
-* Сформировать `sitemap.md` и `graph.json`.
-
-**Выход:** повторяемый прогон по документации без риска бесконечности.
-
----
-
-### Этап 9. Полировка под документацию
-
-* Типичные улучшения:
-
-  * игнорировать разделы типа `/search`, `/tags`, `/blog` (опциональный denylist)
-  * авто-определение “корня доков” (если стартовая страница в /docs)
-  * улучшение чистки меню/sidebars
-  * нормализация относительных ссылок на изображения (решить: сохранять или выкидывать)
-
-**Выход:** “чистый” vault, удобный именно для доков.
-
----
-
-## Критерии готовности (Definition of Done)
-
-1. Запуск: `crawler --start https://host/docs --out ./vault --max-pages 2000 --max-variants-per-path 30`
-2. В каталоге:
-
-   * `.md` файлы создаются стабильно
-   * внутренние ссылки ведут на локальные `.md`
-   * query-варианты сохраняются как отдельные файлы
-3. Каждый файл содержит фронтматтер-комментарий с `source` и `fetched_at`.
-4. Краулер не уходит в бесконечность: лимиты работают.
-5. `sitemap.md` и `graph.json` создаются (если включено).
-
----
-
-Если хочешь, следующим сообщением я могу:
-
-* зафиксировать конкретные CLI-флаги и конфиг-структуру (без YAML),
-* и дать “скелет” пакетов/модулей Go-проекта (как разложить по файлам и интерфейсам), чтобы код сразу получился аккуратным и расширяемым.

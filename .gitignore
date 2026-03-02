@@ -11,3 +11,5 @@ python/.venv/
 vault/
 dist/
 bin/
+/url2doc
+/url2doc.exe
