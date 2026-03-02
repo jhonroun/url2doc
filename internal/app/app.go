@@ -56,6 +56,10 @@ func Run(ctx context.Context, cfg config.Config) error {
 		DropTrackingQuery:     cfg.DropTrackingQuery,
 		TrackingParamPrefixes: cfg.TrackingParamPrefixes,
 	}
+	cleanerOpts := convert.DefaultOptions()
+	cleanerOpts.UseDefaultRules = cfg.CleanerUseDefaults
+	cleanerOpts.DropTags = cfg.CleanerDropTags
+	cleanerOpts.DropHints = cfg.CleanerDropHints
 	var robotsChecker *robots.Checker
 	if cfg.RespectRobots {
 		robotsChecker = robots.NewChecker(cfg.RobotsUserAgent, cfg.RenderTimeout)
@@ -184,7 +188,7 @@ func Run(ctx context.Context, cfg config.Config) error {
 		st.skippedDenyPath += rewritten.SkippedDeniedPath
 		st.filteredTracking += rewritten.FilteredTracking
 
-		mdBody, err := convert.HTMLToMarkdown(rewritten.HTML)
+		mdBody, err := convert.HTMLToMarkdownWithOptions(rewritten.HTML, cleanerOpts)
 		if err != nil {
 			st.writeErrors++
 			log.Printf("[convert_error] url=%s err=%v", finalURL.String(), err)
@@ -301,6 +305,9 @@ func Run(ctx context.Context, cfg config.Config) error {
 				DenyPathPrefixes:      cfg.DenyPathPrefixes,
 				DropTrackingQuery:     cfg.DropTrackingQuery,
 				TrackingParamPrefixes: cfg.TrackingParamPrefixes,
+				CleanerUseDefaults:    cfg.CleanerUseDefaults,
+				CleanerDropTags:       cfg.CleanerDropTags,
+				CleanerDropHints:      cfg.CleanerDropHints,
 				Overwrite:             cfg.Overwrite,
 				RenderTimeout:         cfg.RenderTimeout.String(),
 				RenderRetryMax:        cfg.RenderRetryMax,

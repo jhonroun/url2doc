@@ -39,6 +39,9 @@ type RunConfig struct {
 	DenyPathPrefixes      []string `json:"deny_path_prefixes"`
 	DropTrackingQuery     bool     `json:"drop_tracking_query"`
 	TrackingParamPrefixes []string `json:"tracking_param_prefixes"`
+	CleanerUseDefaults    bool     `json:"cleaner_use_default_rules"`
+	CleanerDropTags       []string `json:"cleaner_drop_tags"`
+	CleanerDropHints      []string `json:"cleaner_drop_hints"`
 	Overwrite             bool     `json:"overwrite"`
 	RenderTimeout         string   `json:"render_timeout"`
 	RenderRetryMax        int      `json:"render_retry_max"`

@@ -30,6 +30,9 @@ func TestParseOK(t *testing.T) {
 	if cfg.RobotsUserAgent == "" {
 		t.Fatal("RobotsUserAgent should have default value")
 	}
+	if !cfg.CleanerUseDefaults {
+		t.Fatal("CleanerUseDefaults = false, want true by default")
+	}
 }
 
 func TestParseRequiresStart(t *testing.T) {
@@ -67,5 +70,27 @@ func TestParseCustomTrackingPrefixes(t *testing.T) {
 func TestParseRejectsEmptyRobotsUserAgent(t *testing.T) {
 	if _, err := Parse([]string{"--start", "https://example.com", "--robots-user-agent", "   "}); err == nil {
 		t.Fatal("Parse() expected error for empty --robots-user-agent")
+	}
+}
+
+func TestParseCleanerFlags(t *testing.T) {
+	cfg, err := Parse([]string{
+		"--start", "https://example.com",
+		"--cleaner-use-default-rules=false",
+		"--cleaner-drop-tag", "article-nav",
+		"--cleaner-drop-tag", "menu",
+		"--cleaner-drop-hint", "promo",
+	})
+	if err != nil {
+		t.Fatalf("Parse() error = %v", err)
+	}
+	if cfg.CleanerUseDefaults {
+		t.Fatal("CleanerUseDefaults expected false")
+	}
+	if got, want := len(cfg.CleanerDropTags), 2; got != want {
+		t.Fatalf("len(CleanerDropTags) = %d, want %d", got, want)
+	}
+	if got, want := len(cfg.CleanerDropHints), 1; got != want {
+		t.Fatalf("len(CleanerDropHints) = %d, want %d", got, want)
 	}
 }

@@ -7,7 +7,11 @@ import (
 )
 
 func HTMLToMarkdown(raw string) (string, error) {
-	clean, err := CleanHTML(raw)
+	return HTMLToMarkdownWithOptions(raw, DefaultOptions())
+}
+
+func HTMLToMarkdownWithOptions(raw string, opts Options) (string, error) {
+	clean, err := CleanHTMLWithOptions(raw, opts)
 	if err != nil {
 		return "", err
 	}

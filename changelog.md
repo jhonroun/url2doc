@@ -17,6 +17,9 @@
 - `internal/app` обновлен: в артефакты `run-report` добавлен путь `run_report_md_path`, добавлена запись markdown-отчета.
 - `internal/convert` расширен cleaner-ом HTML: удаление шумовых docs-layout блоков (`nav/aside/header/footer/script/style/...`) перед HTML -> Markdown.
 - Добавлены тесты cleaner-а (`internal/convert/clean_test.go`) и тесты на `run-report.md` в `internal/report/report_test.go`.
+- Cleaner сделан настраиваемым через CLI: добавлены флаги `--cleaner-use-default-rules`, `--cleaner-drop-tag`, `--cleaner-drop-hint`.
+- `internal/convert` расширен `Options`/`HTMLToMarkdownWithOptions`, добавлена поддержка кастомных правил очистки и тесты.
+- `internal/app` передает cleaner-настройки в конвертер и сохраняет их в `run-report.json` (`config.cleaner_*`).
 
 ## 2026-03-02
 

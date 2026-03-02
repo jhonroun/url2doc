@@ -51,3 +51,52 @@ func TestHTMLToMarkdownUsesCleanHTML(t *testing.T) {
 		t.Fatalf("markdown missing heading: %q", md)
 	}
 }
+
+func TestCleanHTMLWithCustomRulesOnly(t *testing.T) {
+	raw := `
+<html><body>
+  <nav>Menu</nav>
+  <div class="promo-banner">Promo</div>
+  <main><h1>Body</h1></main>
+</body></html>`
+
+	clean, err := CleanHTMLWithOptions(raw, Options{
+		UseDefaultRules: false,
+		DropTags:        []string{"nav"},
+		DropHints:       []string{"promo"},
+		DropAriaHidden:  false,
+	})
+	if err != nil {
+		t.Fatalf("CleanHTMLWithOptions() error = %v", err)
+	}
+	if strings.Contains(clean, "Menu") {
+		t.Fatalf("clean html should drop custom tag rule: %q", clean)
+	}
+	if strings.Contains(clean, "Promo") {
+		t.Fatalf("clean html should drop custom hint rule: %q", clean)
+	}
+	if !strings.Contains(clean, "Body") {
+		t.Fatalf("clean html should keep main content: %q", clean)
+	}
+}
+
+func TestHTMLToMarkdownWithOptionsCanDisableDefaultRules(t *testing.T) {
+	raw := `
+<html><body>
+  <nav>Menu</nav>
+  <main><h1>Title</h1></main>
+</body></html>`
+
+	md, err := HTMLToMarkdownWithOptions(raw, Options{
+		UseDefaultRules: false,
+		DropTags:        nil,
+		DropHints:       nil,
+		DropAriaHidden:  false,
+	})
+	if err != nil {
+		t.Fatalf("HTMLToMarkdownWithOptions() error = %v", err)
+	}
+	if !strings.Contains(md, "Menu") {
+		t.Fatalf("markdown should contain nav when defaults disabled: %q", md)
+	}
+}

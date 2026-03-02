@@ -19,6 +19,9 @@ type Config struct {
 	DenyPathPrefixes      []string
 	DropTrackingQuery     bool
 	TrackingParamPrefixes []string
+	CleanerUseDefaults    bool
+	CleanerDropTags       []string
+	CleanerDropHints      []string
 	Overwrite             bool
 	RenderTimeout         time.Duration
 	RenderRetryMax        int
@@ -49,10 +52,14 @@ func Parse(args []string) (Config, error) {
 	var starts stringSlice
 	var denyPathPrefixes stringSlice
 	var trackingParamPrefixes stringSlice
+	var cleanerDropTags stringSlice
+	var cleanerDropHints stringSlice
 	cfg := Config{}
 	fs.Var(&starts, "start", "Start URL. Repeatable.")
 	fs.Var(&denyPathPrefixes, "deny-path-prefix", "Skip URL if normalized path starts with prefix. Repeatable.")
 	fs.Var(&trackingParamPrefixes, "tracking-param-prefix", "Query param prefix to drop when --drop-tracking-query=true. Repeatable.")
+	fs.Var(&cleanerDropTags, "cleaner-drop-tag", "HTML tag to drop during content cleanup. Repeatable.")
+	fs.Var(&cleanerDropHints, "cleaner-drop-hint", "Substring hint for class/id/role to drop during content cleanup. Repeatable.")
 	fs.StringVar(&cfg.OutDir, "out", "./vault", "Output directory.")
 	fs.StringVar(&cfg.RenderEndpoint, "render-url", "http://127.0.0.1:8000/render", "Render service endpoint.")
 	fs.IntVar(&cfg.Concurrency, "concurrency", 2, "Number of concurrent workers.")
@@ -60,6 +67,7 @@ func Parse(args []string) (Config, error) {
 	fs.IntVar(&cfg.MaxDepth, "max-depth", -1, "Maximum crawl depth (-1 means unlimited).")
 	fs.IntVar(&cfg.MaxVariantsPerPath, "max-variants-per-path", 30, "Maximum URL query variants per normalized path.")
 	fs.BoolVar(&cfg.DropTrackingQuery, "drop-tracking-query", true, "Drop known tracking query params.")
+	fs.BoolVar(&cfg.CleanerUseDefaults, "cleaner-use-default-rules", true, "Use default HTML cleanup rules before conversion.")
 	fs.BoolVar(&cfg.Overwrite, "overwrite", false, "Overwrite existing markdown files.")
 	fs.DurationVar(&cfg.RenderTimeout, "render-timeout", 30*time.Second, "Render request timeout.")
 	fs.IntVar(&cfg.RenderRetryMax, "render-retry-max", 2, "Render retries for timeout/5xx.")
@@ -74,6 +82,8 @@ func Parse(args []string) (Config, error) {
 
 	cfg.Starts = starts
 	cfg.DenyPathPrefixes = denyPathPrefixes
+	cfg.CleanerDropTags = cleanerDropTags
+	cfg.CleanerDropHints = cleanerDropHints
 	if len(trackingParamPrefixes) == 0 {
 		cfg.TrackingParamPrefixes = []string{
 			"utm_",

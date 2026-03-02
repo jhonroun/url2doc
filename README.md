@@ -45,6 +45,9 @@
    - `--deny-path-prefix` (повторяемый),
    - `--drop-tracking-query`,
    - `--tracking-param-prefix` (повторяемый),
+   - `--cleaner-use-default-rules`,
+   - `--cleaner-drop-tag` (повторяемый),
+   - `--cleaner-drop-hint` (повторяемый),
    - `--overwrite`,
    - `--render-timeout`,
    - `--render-retry-max`,
@@ -80,6 +83,7 @@
 8. Базовая очистка docs-layout перед конвертацией в markdown:
    - удаление `nav/aside/header/footer/script/style/noscript/template/svg`,
    - удаление типичного шумового UI по `class/id/role` (`sidebar`, `toc`, `breadcrumbs`, `menu` и т.п.).
+   - поддержка кастомных override-правил через CLI (`--cleaner-drop-tag`, `--cleaner-drop-hint`).
 9. Python render service (`FastAPI`) с endpoint-ами:
    - `GET /health`,
    - `POST /render`.
@@ -168,6 +172,8 @@ go run ./cmd/url2doc `
   --max-pages 200 `
   --max-depth 3 `
   --max-variants-per-path 20 `
+  --cleaner-use-default-rules true `
+  --cleaner-drop-hint "cookie-banner" `
   --respect-robots true `
   --robots-user-agent "url2doc-bot" `
   --deny-path-prefix /search `
