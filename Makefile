@@ -18,3 +18,6 @@ build:
 
 smoke:
 	go run ./cmd/url2doc --start https://example.com/docs
+
+smoke-render-camoufox:
+	powershell -ExecutionPolicy Bypass -File scripts/smoke_render_camoufox.ps1

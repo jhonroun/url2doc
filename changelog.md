@@ -26,6 +26,9 @@
 - Python render service обновлен для прямой интеграции `camoufox.AsyncCamoufox` (нативный camoufox backend).
 - Для `camoufox` backend добавлен fallback через `playwright.firefox.launch(executable_path=...)`, если пакет `camoufox` недоступен, но path задан.
 - В `python/render_service/requirements.txt` добавлен `camoufox==0.4.11`.
+- Добавлен smoke-скрипт `scripts/smoke_render_camoufox.ps1` (поднимает render service и валидирует `POST /render` в режиме `URL2DOC_RENDER_BACKEND=camoufox`).
+- В `Makefile` добавлена цель `smoke-render-camoufox`.
+- Smoke-прогон выполнен локально: backend `camoufox`, status `200`, `final_url=https://example.com/`.
 
 ## 2026-03-02
 

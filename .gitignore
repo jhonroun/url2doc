@@ -1,5 +1,8 @@
 .DS_Store
 *.log
+.smoke-render-camoufox.log
+.smoke-render-camoufox.out.log
+.smoke-render-camoufox.err.log
 *.tmp
 
 python/.venv/

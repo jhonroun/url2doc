@@ -95,7 +95,8 @@
    - `auto` (автовыбор, по умолчанию, цепочка fallback: `camoufox -> playwright -> httpx`).
 10. Скрипты:
    - `scripts/bootstrap_render.ps1`,
-   - `scripts/run_render.ps1`.
+   - `scripts/run_render.ps1`,
+   - `scripts/smoke_render_camoufox.ps1`.
 11. Quality gates:
    - `go test ./...`,
    - `go vet ./...`,
@@ -145,6 +146,12 @@ Response:
 ```powershell
 make setup
 make run-render
+```
+
+Smoke-проверка camoufox backend:
+
+```powershell
+make smoke-render-camoufox
 ```
 
 Переменные окружения render service:
