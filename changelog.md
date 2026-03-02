@@ -11,5 +11,6 @@
 - Добавлен Python render service (`FastAPI`) в `python/render_service/app.py` и `requirements.txt`.
 - Добавлены служебные скрипты `scripts/bootstrap_render.ps1`, `scripts/run_render.ps1` и `Makefile`.
 - Добавлен `.gitignore` для служебных артефактов (`python/.venv`, `vault` и т.д.).
+- Уточнен `.gitignore`: добавлены `**/__pycache__/` и `*.pyc`; удален случайно попавший `pyc`-артефакт.
 - README обновлен: зафиксирован текущий MVP-статус, контракт `/render` и команды быстрого запуска.
 - Пройдены проверки: `go test ./...`, `go vet ./...`, `python -m py_compile python/render_service/app.py`.

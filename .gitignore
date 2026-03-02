@@ -3,6 +3,8 @@
 *.tmp
 
 python/.venv/
+**/__pycache__/
+*.pyc
 vault/
 dist/
 bin/
