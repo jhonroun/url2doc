@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"git.lemtech.ru/rusernam/url2doc/internal/config"
@@ -40,6 +41,14 @@ type stats struct {
 	rewriteErrors    int
 	reportErrors     int
 	robotsErrors     int
+	serviceDown      int
+	lastRenderErr    error
+}
+
+type renderResult struct {
+	item crawl.Item
+	resp renderclient.RenderResponse
+	err  error
 }
 
 func Run(ctx context.Context, cfg config.Config) error {
@@ -61,6 +70,7 @@ func Run(ctx context.Context, cfg config.Config) error {
 	cleanerOpts.DropTags = cfg.CleanerDropTags
 	cleanerOpts.DropHints = cfg.CleanerDropHints
 	cleanerOpts.DropSelectors = cfg.CleanerDropSelectors
+
 	var robotsChecker *robots.Checker
 	if cfg.RespectRobots {
 		robotsChecker = robots.NewChecker(cfg.RobotsUserAgent, cfg.RenderTimeout)
@@ -102,7 +112,6 @@ func Run(ctx context.Context, cfg config.Config) error {
 			st.filteredTracking++
 		}
 		norm = filtered.URL
-
 		if !isAllowedByRobots(norm) {
 			continue
 		}
@@ -119,44 +128,85 @@ func Run(ctx context.Context, cfg config.Config) error {
 	pagesByURL := make(map[string]report.Page)
 	edgesByKey := make(map[string]report.Edge)
 
-	for frontier.Len() > 0 {
-		if st.saved >= cfg.MaxPages {
+	jobs := make(chan crawl.Item, cfg.Concurrency)
+	results := make(chan renderResult, cfg.Concurrency)
+
+	var workers sync.WaitGroup
+	for i := 0; i < cfg.Concurrency; i++ {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			renderWorker(ctx, client, cfg.RenderWaitMS, jobs, results)
+		}()
+	}
+
+	inFlight := 0
+	limitLogged := false
+
+	for frontier.Len() > 0 || inFlight > 0 {
+		if st.saved >= cfg.MaxPages && !limitLogged {
 			log.Printf("[limit] reached max-pages=%d", cfg.MaxPages)
+			limitLogged = true
+		}
+
+		for inFlight < cfg.Concurrency && frontier.Len() > 0 && st.saved < cfg.MaxPages {
+			item, ok := frontier.Dequeue()
+			if !ok {
+				break
+			}
+			if cfg.MaxDepth >= 0 && item.Depth > cfg.MaxDepth {
+				st.skippedDepth++
+				continue
+			}
+			if !isAllowedByRobots(item.URL) {
+				continue
+			}
+
+			select {
+			case jobs <- item:
+				inFlight++
+			case <-ctx.Done():
+				close(jobs)
+				workers.Wait()
+				return ctx.Err()
+			}
+		}
+
+		if inFlight == 0 {
+			// No tasks are running and nothing new can be dispatched.
 			break
 		}
 
-		item, ok := frontier.Dequeue()
-		if !ok {
-			break
-		}
-		if cfg.MaxDepth >= 0 && item.Depth > cfg.MaxDepth {
-			st.skippedDepth++
-			continue
-		}
-		if !isAllowedByRobots(item.URL) {
-			continue
+		var result renderResult
+		select {
+		case result = <-results:
+			inFlight--
+		case <-ctx.Done():
+			close(jobs)
+			workers.Wait()
+			return ctx.Err()
 		}
 
-		resp, err := client.Render(ctx, renderclient.RenderRequest{
-			URL:    item.URL.String(),
-			WaitMS: cfg.RenderWaitMS,
-		})
-		if err != nil {
+		if result.err != nil {
 			st.renderErrors++
-			log.Printf("[render_error] url=%s err=%v", item.URL.String(), err)
+			st.lastRenderErr = result.err
+			if errors.Is(result.err, renderclient.ErrServiceUnavailable) {
+				st.serviceDown++
+			}
+			log.Printf("[render_error] url=%s err=%v", result.item.URL.String(), result.err)
 			continue
 		}
 		st.rendered++
 
-		finalURL, err := normalizeFinalURL(item.URL, resp.FinalURL)
+		finalURL, err := normalizeFinalURL(result.item.URL, result.resp.FinalURL)
 		if err != nil {
 			st.normalizeErrors++
-			log.Printf("[normalize_error] request=%s final=%s err=%v", item.URL.String(), resp.FinalURL, err)
+			log.Printf("[normalize_error] request=%s final=%s err=%v", result.item.URL.String(), result.resp.FinalURL, err)
 			continue
 		}
 		if _, ok := allowedHosts[strings.ToLower(finalURL.Hostname())]; !ok {
 			st.skippedHost++
-			log.Printf("[skip_host] request=%s final=%s", item.URL.String(), finalURL.String())
+			log.Printf("[skip_host] request=%s final=%s", result.item.URL.String(), finalURL.String())
 			continue
 		}
 		filteredFinal := urlfilter.Apply(finalURL, filterOpts)
@@ -175,7 +225,7 @@ func Run(ctx context.Context, cfg config.Config) error {
 			continue
 		}
 
-		rewritten, err := rewrite.RewriteHTMLLinks(resp.HTML, finalURL, rewrite.Options{
+		rewritten, err := rewrite.RewriteHTMLLinks(result.resp.HTML, finalURL, rewrite.Options{
 			OutDir:       cfg.OutDir,
 			AllowedHosts: allowedHosts,
 			Filter:       filterOpts,
@@ -197,13 +247,12 @@ func Run(ctx context.Context, cfg config.Config) error {
 		}
 
 		outPath := rewritten.SourcePath
-
 		doc := writeout.Document{
-			SourceURL:   item.URL.String(),
+			SourceURL:   result.item.URL.String(),
 			FinalURL:    finalURL.String(),
 			FetchedAt:   time.Now().UTC(),
-			Title:       resp.Title,
-			ContentType: resp.ContentType,
+			Title:       result.resp.Title,
+			ContentType: result.resp.ContentType,
 			Body:        mdBody,
 		}
 		if err := writeout.WriteMarkdown(outPath, doc, cfg.Overwrite); err != nil {
@@ -225,7 +274,7 @@ func Run(ctx context.Context, cfg config.Config) error {
 		sourceStorageKey := normalize.StorageKey(finalURL)
 		pagesByURL[sourceStorageKey] = report.Page{
 			URL:   finalURL.String(),
-			Title: resp.Title,
+			Title: result.resp.Title,
 			Path:  filepath.ToSlash(relOutPath),
 		}
 
@@ -251,7 +300,7 @@ func Run(ctx context.Context, cfg config.Config) error {
 			if !isAllowedByRobots(target) {
 				continue
 			}
-			enqueued, reason := frontier.Enqueue(target, item.Depth+1)
+			enqueued, reason := frontier.Enqueue(target, result.item.Depth+1)
 			if enqueued {
 				continue
 			}
@@ -263,6 +312,9 @@ func Run(ctx context.Context, cfg config.Config) error {
 			}
 		}
 	}
+
+	close(jobs)
+	workers.Wait()
 
 	pages := make([]report.Page, 0, len(pagesByURL))
 	for _, p := range pagesByURL {
@@ -279,6 +331,7 @@ func Run(ctx context.Context, cfg config.Config) error {
 		}
 		return edges[i].FromURL < edges[j].FromURL
 	})
+
 	if len(pages) > 0 {
 		if err := report.WriteSitemap(cfg.OutDir, pages); err != nil {
 			st.reportErrors++
@@ -289,6 +342,7 @@ func Run(ctx context.Context, cfg config.Config) error {
 			log.Printf("[report_error] graph err=%v", err)
 		}
 	}
+
 	if cfg.WriteRunReport {
 		finishedAt := time.Now().UTC()
 		run := report.RunReport{
@@ -299,6 +353,7 @@ func Run(ctx context.Context, cfg config.Config) error {
 				Starts:                cfg.Starts,
 				OutDir:                cfg.OutDir,
 				RenderEndpoint:        cfg.RenderEndpoint,
+				AutoRenderService:     cfg.AutoRenderService,
 				Concurrency:           cfg.Concurrency,
 				MaxPages:              cfg.MaxPages,
 				MaxDepth:              cfg.MaxDepth,
@@ -364,9 +419,54 @@ func Run(ctx context.Context, cfg config.Config) error {
 		st.rendered, st.saved, st.skippedExists, st.skippedDepth, st.skippedHost, st.skippedDenyPath, st.skippedRobots, st.skippedVisited, st.skippedVariants, st.filteredTracking, st.renderErrors, st.writeErrors, st.normalizeErrors, st.rewriteErrors, st.reportErrors, st.robotsErrors, len(pages), len(edges))
 
 	if st.saved == 0 && st.renderErrors > 0 {
-		return fmt.Errorf("crawl finished with render errors and no saved pages")
+		if st.serviceDown > 0 {
+			return fmt.Errorf(
+				"render service unavailable at %s; start it first (e.g. `make run-render` or `powershell -ExecutionPolicy Bypass -File scripts/run_render.ps1`) or pass --render-url",
+				cfg.RenderEndpoint,
+			)
+		}
+		isTimeout := st.lastRenderErr != nil &&
+			strings.Contains(st.lastRenderErr.Error(), "render request timeout")
+		if isTimeout {
+			return fmt.Errorf(
+				"crawl finished with %d render timeout(s) and no saved pages; try increasing --render-timeout (current: %s): %v",
+				st.renderErrors, cfg.RenderTimeout, st.lastRenderErr,
+			)
+		}
+		return fmt.Errorf(
+			"crawl finished with %d render error(s) and no saved pages: %v",
+			st.renderErrors, st.lastRenderErr,
+		)
 	}
 	return nil
+}
+
+func renderWorker(
+	ctx context.Context,
+	client *renderclient.Client,
+	waitMS int,
+	jobs <-chan crawl.Item,
+	results chan<- renderResult,
+) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case item, ok := <-jobs:
+			if !ok {
+				return
+			}
+			resp, err := client.Render(ctx, renderclient.RenderRequest{
+				URL:    item.URL.String(),
+				WaitMS: waitMS,
+			})
+			select {
+			case results <- renderResult{item: item, resp: resp, err: err}:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}
 }
 
 func normalizeFinalURL(requestURL *url.URL, finalRaw string) (*url.URL, error) {

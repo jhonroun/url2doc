@@ -2,14 +2,13 @@ import asyncio
 import importlib.util
 import os
 import re
+from contextlib import asynccontextmanager
 from functools import lru_cache
 from html import unescape
 
 import httpx
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
-
-app = FastAPI(title="url2doc render service", version="0.1.0")
 
 
 def _env_bool(name: str, default: bool) -> bool:
@@ -27,6 +26,11 @@ _camoufox_executable_env = os.getenv("URL2DOC_CAMOUFOX_EXECUTABLE_PATH", "").str
 _semaphore = asyncio.Semaphore(_concurrency)
 
 _title_re = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
+
+# Singleton browser instances (initialized in lifespan)
+_camoufox_browser = None
+_playwright_instance = None
+_playwright_browser = None
 
 
 class RenderRequest(BaseModel):
@@ -145,6 +149,71 @@ def _backend_candidates() -> list[tuple[str, str | None]]:
     return candidates
 
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Start singleton browser on service startup, shut it down on exit."""
+    global _camoufox_browser, _playwright_instance, _playwright_browser
+
+    try:
+        candidates = _backend_candidates()
+    except BackendUnavailableError:
+        candidates = [("httpx", None)]
+
+    for backend, executable_path in candidates:
+        if backend == "camoufox":
+            camoufox_mod = _load_camoufox_module()
+            if camoufox_mod is not None:
+                try:
+                    launch_kwargs: dict = {"headless": _browser_headless}
+                    if executable_path:
+                        launch_kwargs["executable_path"] = executable_path
+                    _camoufox_browser = await camoufox_mod.AsyncCamoufox(**launch_kwargs).__aenter__()
+                    break
+                except Exception:
+                    _camoufox_browser = None
+                    # fall through to next candidate
+        elif backend == "playwright":
+            try:
+                from playwright.async_api import async_playwright
+                _playwright_instance = await async_playwright().__aenter__()
+                launch_kwargs = {"headless": _browser_headless}
+                if executable_path:
+                    launch_kwargs["executable_path"] = executable_path
+                _playwright_browser = await _playwright_instance.firefox.launch(**launch_kwargs)
+                break
+            except Exception:
+                _playwright_instance = None
+                _playwright_browser = None
+        else:
+            # httpx needs no startup
+            break
+
+    yield
+
+    # Shutdown
+    if _playwright_browser is not None:
+        try:
+            await _playwright_browser.close()
+        except Exception:
+            pass
+        _playwright_browser = None
+    if _playwright_instance is not None:
+        try:
+            await _playwright_instance.__aexit__(None, None, None)
+        except Exception:
+            pass
+        _playwright_instance = None
+    if _camoufox_browser is not None:
+        try:
+            await _camoufox_browser.__aexit__(None, None, None)
+        except Exception:
+            pass
+        _camoufox_browser = None
+
+
+app = FastAPI(title="url2doc render service", version="0.1.0", lifespan=lifespan)
+
+
 @app.get("/health")
 async def health() -> dict[str, str | int | bool]:
     backend = "httpx"
@@ -155,12 +224,19 @@ async def health() -> dict[str, str | int | bool]:
         backend = "unavailable"
         detail = str(exc)
 
+    browser_ready = (
+        _camoufox_browser is not None
+        or _playwright_browser is not None
+        or backend == "httpx"
+    )
+
     return {
         "status": "ok",
         "mode": _backend_mode,
         "backend": backend,
         "concurrency": _concurrency,
         "browser_headless": _browser_headless,
+        "browser_ready": browser_ready,
         "detail": detail,
     }
 
@@ -225,32 +301,38 @@ async def _render_playwright(
 ) -> RenderResponse:
     try:
         from playwright.async_api import TimeoutError as PlaywrightTimeoutError
-        from playwright.async_api import async_playwright
     except ImportError as exc:
         raise HTTPException(
             status_code=500,
             detail="browser backend requires playwright; install package and browser binaries",
         ) from exc
 
-    browser = None
+    # Use singleton browser if available
+    browser = _playwright_browser
+    owns_browser = False
+    if browser is None:
+        # Fallback: launch a temporary browser (singleton not ready)
+        try:
+            from playwright.async_api import async_playwright
+            _tmp_pw = await async_playwright().__aenter__()
+            launch_kwargs: dict = {"headless": _browser_headless}
+            if executable_path:
+                launch_kwargs["executable_path"] = executable_path
+            browser = await _tmp_pw.firefox.launch(**launch_kwargs)
+            owns_browser = True
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"failed to launch playwright browser: {exc}") from exc
+
     context = None
     try:
-        async with async_playwright() as p:
-            launch_args: dict[str, str | bool] = {"headless": _browser_headless}
-            if executable_path:
-                launch_args["executable_path"] = executable_path
-
-            browser = await p.firefox.launch(**launch_args)
-            context = await browser.new_context()
-            page = await context.new_page()
-
-            response = await page.goto(req.url, wait_until="domcontentloaded", timeout=timeout_ms)
-            if req.scroll:
-                await _scroll_page(page)
-            if req.wait_ms > 0:
-                await page.wait_for_timeout(req.wait_ms)
-
-            return await _build_browser_response(req, page, response)
+        context = await browser.new_context()
+        page = await context.new_page()
+        response = await page.goto(req.url, wait_until="domcontentloaded", timeout=timeout_ms)
+        if req.scroll:
+            await _scroll_page(page)
+        if req.wait_ms > 0:
+            await page.wait_for_timeout(req.wait_ms)
+        return await _build_browser_response(req, page, response)
     except PlaywrightTimeoutError as exc:
         raise HTTPException(status_code=504, detail=f"render timeout ({backend}): {exc}") from exc
     except HTTPException:
@@ -260,7 +342,7 @@ async def _render_playwright(
     finally:
         if context is not None:
             await context.close()
-        if browser is not None:
+        if owns_browser:
             await browser.close()
 
 
@@ -275,28 +357,25 @@ async def _render_camoufox(
             detail="camoufox backend requires playwright; install package and browser binaries",
         ) from exc
 
-    camoufox_module = _load_camoufox_module()
-    if camoufox_module is None:
-        if executable_path:
-            return await _render_playwright(req, timeout_ms, "camoufox", executable_path)
-        raise HTTPException(
-            status_code=500,
-            detail="camoufox backend requested but camoufox package is not available",
-        )
-
-    launch_kwargs: dict[str, str | bool] = {"headless": _browser_headless}
-    if executable_path:
-        launch_kwargs["executable_path"] = executable_path
+    # Use singleton browser if available
+    browser = _camoufox_browser
+    if browser is None:
+        # Singleton not ready — fall back to playwright singleton or httpx
+        if _playwright_browser is not None:
+            return await _render_playwright(req, timeout_ms, "playwright-fallback", executable_path)
+        return await _render_httpx(req, timeout_ms)
 
     try:
-        async with camoufox_module.AsyncCamoufox(**launch_kwargs) as browser_like:
-            page = await browser_like.new_page()
+        page = await browser.new_page()
+        try:
             response = await page.goto(req.url, wait_until="domcontentloaded", timeout=timeout_ms)
             if req.scroll:
                 await _scroll_page(page)
             if req.wait_ms > 0:
                 await page.wait_for_timeout(req.wait_ms)
             return await _build_browser_response(req, page, response)
+        finally:
+            await page.close()
     except PlaywrightTimeoutError as exc:
         raise HTTPException(status_code=504, detail=f"render timeout (camoufox): {exc}") from exc
     except HTTPException:
