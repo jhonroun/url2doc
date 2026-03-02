@@ -21,3 +21,9 @@
 - Добавлен модуль `internal/rewrite`: переписывание внутренних `href` в относительные `.md` с сохранением `#anchor`.
 - Добавлен модуль `internal/report`: генерация `sitemap.md` и `graph.json`.
 - `internal/app` интегрирован с rewrite/report: сбор графа ссылок и запись отчетных артефактов после обхода.
+- Добавлен модуль `internal/urlfilter`: denylist по path (`--deny-path-prefix`) и удаление tracking query-параметров (`--drop-tracking-query`, `--tracking-param-prefix`).
+- `internal/rewrite` обновлен: URL-фильтры применяются при переписывании ссылок, добавлены метрики фильтрации.
+- `internal/report` расширен: добавлена запись `run-report.json` (конфиг прогона, длительность, статистика, артефакты).
+- `internal/app` обновлен: единые фильтры для start/final/internal URL и генерация `run-report.json`.
+- `internal/config` расширен новыми флагами, добавлены тесты на их парсинг.
+- README обновлен: документированы новые флаги и артефакт `run-report.json`.

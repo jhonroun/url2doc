@@ -42,11 +42,15 @@
    - `--max-pages`,
    - `--max-depth`,
    - `--max-variants-per-path`,
+   - `--deny-path-prefix` (повторяемый),
+   - `--drop-tracking-query`,
+   - `--tracking-param-prefix` (повторяемый),
    - `--overwrite`,
    - `--render-timeout`,
    - `--render-retry-max`,
    - `--render-wait-ms`,
-   - `--respect-robots`.
+   - `--respect-robots`,
+   - `--write-run-report`.
 2. Базовый URL normalizer:
    - приведение scheme/host,
    - сортировка query,
@@ -69,7 +73,8 @@
    - внешние ссылки остаются без изменений.
 7. Генерация артефактов навигации:
    - `sitemap.md`,
-   - `graph.json`.
+   - `graph.json`,
+   - `run-report.json` (сводка запуска, причины skip/error, примененный конфиг).
 8. Python render service (`FastAPI`) с endpoint-ами:
    - `GET /health`,
    - `POST /render`.
@@ -141,7 +146,9 @@ go run ./cmd/url2doc `
   --out ./vault `
   --max-pages 200 `
   --max-depth 3 `
-  --max-variants-per-path 20
+  --max-variants-per-path 20 `
+  --deny-path-prefix /search `
+  --deny-path-prefix /tags
 ```
 
 ---

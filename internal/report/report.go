@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 )
 
 type Page struct {
@@ -25,6 +26,49 @@ type Edge struct {
 type Graph struct {
 	Nodes []Page `json:"nodes"`
 	Edges []Edge `json:"edges"`
+}
+
+type RunConfig struct {
+	Starts                []string `json:"starts"`
+	OutDir                string   `json:"out_dir"`
+	RenderEndpoint        string   `json:"render_endpoint"`
+	Concurrency           int      `json:"concurrency"`
+	MaxPages              int      `json:"max_pages"`
+	MaxDepth              int      `json:"max_depth"`
+	MaxVariantsPerPath    int      `json:"max_variants_per_path"`
+	DenyPathPrefixes      []string `json:"deny_path_prefixes"`
+	DropTrackingQuery     bool     `json:"drop_tracking_query"`
+	TrackingParamPrefixes []string `json:"tracking_param_prefixes"`
+	Overwrite             bool     `json:"overwrite"`
+	RenderTimeout         string   `json:"render_timeout"`
+	RenderRetryMax        int      `json:"render_retry_max"`
+	RenderWaitMS          int      `json:"render_wait_ms"`
+	RespectRobots         bool     `json:"respect_robots"`
+}
+
+type RunStats struct {
+	Rendered int            `json:"rendered"`
+	Saved    int            `json:"saved"`
+	Skipped  map[string]int `json:"skipped"`
+	Errors   map[string]int `json:"errors"`
+	Filtered map[string]int `json:"filtered"`
+}
+
+type Artifacts struct {
+	SitemapPath   string `json:"sitemap_path"`
+	GraphPath     string `json:"graph_path"`
+	RunReportPath string `json:"run_report_path"`
+}
+
+type RunReport struct {
+	StartedAt  time.Time `json:"started_at"`
+	FinishedAt time.Time `json:"finished_at"`
+	DurationMS int64     `json:"duration_ms"`
+	Config     RunConfig `json:"config"`
+	Stats      RunStats  `json:"stats"`
+	Pages      int       `json:"pages"`
+	Edges      int       `json:"edges"`
+	Artifacts  Artifacts `json:"artifacts"`
 }
 
 func WriteSitemap(outDir string, pages []Page) error {
@@ -72,4 +116,16 @@ func WriteGraph(outDir string, pages []Page, edges []Edge) error {
 	}
 	data = append(data, '\n')
 	return os.WriteFile(filepath.Join(outDir, "graph.json"), data, 0o644)
+}
+
+func WriteRunReport(outDir string, run RunReport) error {
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(run, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	return os.WriteFile(filepath.Join(outDir, "run-report.json"), data, 0o644)
 }

@@ -18,37 +18,60 @@ import (
 	"git.lemtech.ru/rusernam/url2doc/internal/renderclient"
 	"git.lemtech.ru/rusernam/url2doc/internal/report"
 	"git.lemtech.ru/rusernam/url2doc/internal/rewrite"
+	"git.lemtech.ru/rusernam/url2doc/internal/urlfilter"
 	"git.lemtech.ru/rusernam/url2doc/internal/writeout"
 )
 
 type stats struct {
-	rendered        int
-	saved           int
-	skippedExists   int
-	skippedDepth    int
-	skippedHost     int
-	skippedVisited  int
-	skippedVariants int
-	renderErrors    int
-	writeErrors     int
-	normalizeErrors int
-	rewriteErrors   int
-	reportErrors    int
+	rendered         int
+	saved            int
+	skippedExists    int
+	skippedDepth     int
+	skippedHost      int
+	skippedDenyPath  int
+	skippedVisited   int
+	skippedVariants  int
+	filteredTracking int
+	renderErrors     int
+	writeErrors      int
+	normalizeErrors  int
+	rewriteErrors    int
+	reportErrors     int
 }
 
 func Run(ctx context.Context, cfg config.Config) error {
+	startedAt := time.Now().UTC()
 	client := renderclient.New(cfg.RenderEndpoint, cfg.RenderTimeout, cfg.RenderRetryMax)
 	frontier, err := crawl.NewFrontier(cfg.MaxVariantsPerPath)
 	if err != nil {
 		return err
 	}
 
+	st := stats{}
+	filterOpts := urlfilter.Options{
+		DenyPathPrefixes:      cfg.DenyPathPrefixes,
+		DropTrackingQuery:     cfg.DropTrackingQuery,
+		TrackingParamPrefixes: cfg.TrackingParamPrefixes,
+	}
 	allowedHosts := make(map[string]struct{}, len(cfg.Starts))
 	for _, s := range cfg.Starts {
 		norm, err := normalize.NormalizeURL(s)
 		if err != nil {
 			return fmt.Errorf("normalize start URL %q: %w", s, err)
 		}
+		filtered := urlfilter.Apply(norm, filterOpts)
+		if !filtered.Kept {
+			if filtered.SkipReason == "denied_path" {
+				st.skippedDenyPath++
+			}
+			log.Printf("[skip_start] url=%s reason=%s", norm.String(), filtered.SkipReason)
+			continue
+		}
+		if filtered.Changed {
+			st.filteredTracking++
+		}
+		norm = filtered.URL
+
 		allowedHosts[strings.ToLower(norm.Hostname())] = struct{}{}
 		if ok, reason := frontier.Enqueue(norm, 0); !ok {
 			log.Printf("[skip_start] url=%s reason=%s", norm.String(), reason)
@@ -58,7 +81,6 @@ func Run(ctx context.Context, cfg config.Config) error {
 		return errors.New("nothing to crawl after start URL normalization")
 	}
 
-	st := stats{}
 	pagesByURL := make(map[string]report.Page)
 	edgesByKey := make(map[string]report.Edge)
 
@@ -99,13 +121,32 @@ func Run(ctx context.Context, cfg config.Config) error {
 			log.Printf("[skip_host] request=%s final=%s", item.URL.String(), finalURL.String())
 			continue
 		}
+		filteredFinal := urlfilter.Apply(finalURL, filterOpts)
+		if !filteredFinal.Kept {
+			if filteredFinal.SkipReason == "denied_path" {
+				st.skippedDenyPath++
+			}
+			log.Printf("[skip_filtered] url=%s reason=%s", finalURL.String(), filteredFinal.SkipReason)
+			continue
+		}
+		if filteredFinal.Changed {
+			st.filteredTracking++
+		}
+		finalURL = filteredFinal.URL
 
-		rewritten, err := rewrite.RewriteHTMLLinks(resp.HTML, finalURL, cfg.OutDir, allowedHosts)
+		rewritten, err := rewrite.RewriteHTMLLinks(resp.HTML, finalURL, rewrite.Options{
+			OutDir:       cfg.OutDir,
+			AllowedHosts: allowedHosts,
+			Filter:       filterOpts,
+		})
 		if err != nil {
 			st.rewriteErrors++
 			log.Printf("[rewrite_error] url=%s err=%v", finalURL.String(), err)
 			continue
 		}
+		st.skippedHost += rewritten.SkippedHost
+		st.skippedDenyPath += rewritten.SkippedDeniedPath
+		st.filteredTracking += rewritten.FilteredTracking
 
 		mdBody, err := convert.HTMLToMarkdown(rewritten.HTML)
 		if err != nil {
@@ -204,9 +245,67 @@ func Run(ctx context.Context, cfg config.Config) error {
 			log.Printf("[report_error] graph err=%v", err)
 		}
 	}
+	if cfg.WriteRunReport {
+		finishedAt := time.Now().UTC()
+		run := report.RunReport{
+			StartedAt:  startedAt,
+			FinishedAt: finishedAt,
+			DurationMS: finishedAt.Sub(startedAt).Milliseconds(),
+			Config: report.RunConfig{
+				Starts:                cfg.Starts,
+				OutDir:                cfg.OutDir,
+				RenderEndpoint:        cfg.RenderEndpoint,
+				Concurrency:           cfg.Concurrency,
+				MaxPages:              cfg.MaxPages,
+				MaxDepth:              cfg.MaxDepth,
+				MaxVariantsPerPath:    cfg.MaxVariantsPerPath,
+				DenyPathPrefixes:      cfg.DenyPathPrefixes,
+				DropTrackingQuery:     cfg.DropTrackingQuery,
+				TrackingParamPrefixes: cfg.TrackingParamPrefixes,
+				Overwrite:             cfg.Overwrite,
+				RenderTimeout:         cfg.RenderTimeout.String(),
+				RenderRetryMax:        cfg.RenderRetryMax,
+				RenderWaitMS:          cfg.RenderWaitMS,
+				RespectRobots:         cfg.RespectRobots,
+			},
+			Stats: report.RunStats{
+				Rendered: st.rendered,
+				Saved:    st.saved,
+				Skipped: map[string]int{
+					"exists":                st.skippedExists,
+					"depth":                 st.skippedDepth,
+					"host":                  st.skippedHost,
+					"denied_path":           st.skippedDenyPath,
+					"visited":               st.skippedVisited,
+					"max_variants_per_path": st.skippedVariants,
+				},
+				Errors: map[string]int{
+					"render":    st.renderErrors,
+					"write":     st.writeErrors,
+					"normalize": st.normalizeErrors,
+					"rewrite":   st.rewriteErrors,
+					"report":    st.reportErrors,
+				},
+				Filtered: map[string]int{
+					"tracking_query": st.filteredTracking,
+				},
+			},
+			Pages: len(pages),
+			Edges: len(edges),
+			Artifacts: report.Artifacts{
+				SitemapPath:   filepath.ToSlash(filepath.Join(cfg.OutDir, "sitemap.md")),
+				GraphPath:     filepath.ToSlash(filepath.Join(cfg.OutDir, "graph.json")),
+				RunReportPath: filepath.ToSlash(filepath.Join(cfg.OutDir, "run-report.json")),
+			},
+		}
+		if err := report.WriteRunReport(cfg.OutDir, run); err != nil {
+			st.reportErrors++
+			log.Printf("[report_error] run-report err=%v", err)
+		}
+	}
 
-	log.Printf("[summary] rendered=%d saved=%d skipped_exists=%d skipped_depth=%d skipped_host=%d skipped_visited=%d skipped_variants=%d render_errors=%d write_errors=%d normalize_errors=%d rewrite_errors=%d report_errors=%d pages=%d edges=%d",
-		st.rendered, st.saved, st.skippedExists, st.skippedDepth, st.skippedHost, st.skippedVisited, st.skippedVariants, st.renderErrors, st.writeErrors, st.normalizeErrors, st.rewriteErrors, st.reportErrors, len(pages), len(edges))
+	log.Printf("[summary] rendered=%d saved=%d skipped_exists=%d skipped_depth=%d skipped_host=%d skipped_deny_path=%d skipped_visited=%d skipped_variants=%d filtered_tracking=%d render_errors=%d write_errors=%d normalize_errors=%d rewrite_errors=%d report_errors=%d pages=%d edges=%d",
+		st.rendered, st.saved, st.skippedExists, st.skippedDepth, st.skippedHost, st.skippedDenyPath, st.skippedVisited, st.skippedVariants, st.filteredTracking, st.renderErrors, st.writeErrors, st.normalizeErrors, st.rewriteErrors, st.reportErrors, len(pages), len(edges))
 
 	if st.saved == 0 && st.renderErrors > 0 {
 		return fmt.Errorf("crawl finished with render errors and no saved pages")

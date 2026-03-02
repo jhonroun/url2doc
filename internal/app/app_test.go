@@ -69,6 +69,7 @@ func TestRunCrawlsAndWritesMarkdown(t *testing.T) {
 		RenderRetryMax:     0,
 		RenderWaitMS:       0,
 		RespectRobots:      true,
+		WriteRunReport:     true,
 	}
 
 	if err := Run(context.Background(), cfg); err != nil {
@@ -121,5 +122,14 @@ func TestRunCrawlsAndWritesMarkdown(t *testing.T) {
 	}
 	if !strings.Contains(string(graphData), `"from_url": "https://example.com/docs/"`) {
 		t.Fatalf("graph.json missing edge source: %q", string(graphData))
+	}
+
+	reportPath := filepath.Join(out, "run-report.json")
+	reportData, err := os.ReadFile(reportPath)
+	if err != nil {
+		t.Fatalf("expected run-report.json, read error = %v", err)
+	}
+	if !strings.Contains(string(reportData), `"saved": 2`) {
+		t.Fatalf("run-report.json missing saved count: %q", string(reportData))
 	}
 }

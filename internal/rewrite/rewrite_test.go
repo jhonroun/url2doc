@@ -4,6 +4,8 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"git.lemtech.ru/rusernam/url2doc/internal/urlfilter"
 )
 
 func mustURL(t *testing.T, raw string) *url.URL {
@@ -27,7 +29,13 @@ func TestRewriteHTMLLinks(t *testing.T) {
 	allowed := map[string]struct{}{
 		"example.com": {},
 	}
-	res, err := RewriteHTMLLinks(raw, source, "vault", allowed)
+	res, err := RewriteHTMLLinks(raw, source, Options{
+		OutDir:       "vault",
+		AllowedHosts: allowed,
+		Filter: urlfilter.Options{
+			DropTrackingQuery: true,
+		},
+	})
 	if err != nil {
 		t.Fatalf("RewriteHTMLLinks() error = %v", err)
 	}
@@ -43,5 +51,8 @@ func TestRewriteHTMLLinks(t *testing.T) {
 	}
 	if len(res.Edges) != 1 {
 		t.Fatalf("Edges len = %d, want 1", len(res.Edges))
+	}
+	if res.SkippedHost != 1 {
+		t.Fatalf("SkippedHost = %d, want 1", res.SkippedHost)
 	}
 }

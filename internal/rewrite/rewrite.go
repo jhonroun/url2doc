@@ -9,6 +9,7 @@ import (
 
 	"git.lemtech.ru/rusernam/url2doc/internal/mapurl"
 	"git.lemtech.ru/rusernam/url2doc/internal/normalize"
+	"git.lemtech.ru/rusernam/url2doc/internal/urlfilter"
 )
 
 type Edge struct {
@@ -19,19 +20,28 @@ type Edge struct {
 }
 
 type Result struct {
-	HTML            string
-	SourcePath      string
-	InternalTargets []*url.URL
-	Edges           []Edge
+	HTML              string
+	SourcePath        string
+	InternalTargets   []*url.URL
+	Edges             []Edge
+	SkippedHost       int
+	SkippedDeniedPath int
+	FilteredTracking  int
 }
 
-func RewriteHTMLLinks(raw string, sourceURL *url.URL, outDir string, allowedHosts map[string]struct{}) (Result, error) {
+type Options struct {
+	OutDir       string
+	AllowedHosts map[string]struct{}
+	Filter       urlfilter.Options
+}
+
+func RewriteHTMLLinks(raw string, sourceURL *url.URL, opts Options) (Result, error) {
 	doc, err := html.Parse(strings.NewReader(raw))
 	if err != nil {
 		return Result{}, err
 	}
 
-	sourcePath, err := mapurl.ToFilePath(outDir, sourceURL)
+	sourcePath, err := mapurl.ToFilePath(opts.OutDir, sourceURL)
 	if err != nil {
 		return Result{}, err
 	}
@@ -41,6 +51,9 @@ func RewriteHTMLLinks(raw string, sourceURL *url.URL, outDir string, allowedHost
 	seenTargets := make(map[string]struct{})
 	seenEdges := make(map[string]struct{})
 	sourceStorageKey := normalize.StorageKey(sourceURL)
+	skippedHost := 0
+	skippedDeniedPath := 0
+	filteredTracking := 0
 
 	var walk func(*html.Node)
 	walk = func(n *html.Node) {
@@ -58,11 +71,23 @@ func RewriteHTMLLinks(raw string, sourceURL *url.URL, outDir string, allowedHost
 				if err != nil {
 					continue
 				}
-				if _, ok := allowedHosts[strings.ToLower(target.Hostname())]; !ok {
+				if _, ok := opts.AllowedHosts[strings.ToLower(target.Hostname())]; !ok {
+					skippedHost++
 					continue
 				}
+				filtered := urlfilter.Apply(target, opts.Filter)
+				if !filtered.Kept {
+					if filtered.SkipReason == "denied_path" {
+						skippedDeniedPath++
+					}
+					continue
+				}
+				if filtered.Changed {
+					filteredTracking++
+				}
+				target = filtered.URL
 
-				targetPath, err := mapurl.ToFilePath(outDir, target)
+				targetPath, err := mapurl.ToFilePath(opts.OutDir, target)
 				if err != nil {
 					continue
 				}
@@ -113,10 +138,13 @@ func RewriteHTMLLinks(raw string, sourceURL *url.URL, outDir string, allowedHost
 		return Result{}, err
 	}
 	return Result{
-		HTML:            b.String(),
-		SourcePath:      sourcePath,
-		InternalTargets: internal,
-		Edges:           edges,
+		HTML:              b.String(),
+		SourcePath:        sourcePath,
+		InternalTargets:   internal,
+		Edges:             edges,
+		SkippedHost:       skippedHost,
+		SkippedDeniedPath: skippedDeniedPath,
+		FilteredTracking:  filteredTracking,
 	}, nil
 }
 

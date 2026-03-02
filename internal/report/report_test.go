@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestWriteSitemapAndGraph(t *testing.T) {
@@ -43,5 +44,40 @@ func TestWriteSitemapAndGraph(t *testing.T) {
 	}
 	if !strings.Contains(string(graphData), `"from_url": "https://example.com/docs/"`) {
 		t.Fatalf("unexpected graph content: %q", string(graphData))
+	}
+}
+
+func TestWriteRunReport(t *testing.T) {
+	tmp := t.TempDir()
+	run := RunReport{
+		StartedAt:  time.Date(2026, 3, 2, 12, 0, 0, 0, time.UTC),
+		FinishedAt: time.Date(2026, 3, 2, 12, 0, 1, 0, time.UTC),
+		DurationMS: 1000,
+		Config: RunConfig{
+			Starts:         []string{"https://example.com/docs"},
+			OutDir:         tmp,
+			RenderEndpoint: "http://127.0.0.1:8000/render",
+		},
+		Stats: RunStats{
+			Rendered: 1,
+			Saved:    1,
+			Skipped:  map[string]int{"visited": 2},
+			Errors:   map[string]int{"render": 0},
+			Filtered: map[string]int{"tracking_query": 1},
+		},
+		Pages: 1,
+		Edges: 0,
+	}
+	if err := WriteRunReport(tmp, run); err != nil {
+		t.Fatalf("WriteRunReport() error = %v", err)
+	}
+
+	data, err := os.ReadFile(filepath.Join(tmp, "run-report.json"))
+	if err != nil {
+		t.Fatalf("ReadFile(run-report) error = %v", err)
+	}
+	content := string(data)
+	if !strings.Contains(content, `"duration_ms": 1000`) {
+		t.Fatalf("unexpected run-report content: %q", content)
 	}
 }

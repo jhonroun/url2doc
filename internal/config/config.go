@@ -9,18 +9,22 @@ import (
 )
 
 type Config struct {
-	Starts             []string
-	OutDir             string
-	RenderEndpoint     string
-	Concurrency        int
-	MaxPages           int
-	MaxDepth           int
-	MaxVariantsPerPath int
-	Overwrite          bool
-	RenderTimeout      time.Duration
-	RenderRetryMax     int
-	RenderWaitMS       int
-	RespectRobots      bool
+	Starts                []string
+	OutDir                string
+	RenderEndpoint        string
+	Concurrency           int
+	MaxPages              int
+	MaxDepth              int
+	MaxVariantsPerPath    int
+	DenyPathPrefixes      []string
+	DropTrackingQuery     bool
+	TrackingParamPrefixes []string
+	Overwrite             bool
+	RenderTimeout         time.Duration
+	RenderRetryMax        int
+	RenderWaitMS          int
+	RespectRobots         bool
+	WriteRunReport        bool
 }
 
 type stringSlice []string
@@ -42,25 +46,46 @@ func Parse(args []string) (Config, error) {
 	fs := flag.NewFlagSet("url2doc", flag.ContinueOnError)
 
 	var starts stringSlice
+	var denyPathPrefixes stringSlice
+	var trackingParamPrefixes stringSlice
 	cfg := Config{}
 	fs.Var(&starts, "start", "Start URL. Repeatable.")
+	fs.Var(&denyPathPrefixes, "deny-path-prefix", "Skip URL if normalized path starts with prefix. Repeatable.")
+	fs.Var(&trackingParamPrefixes, "tracking-param-prefix", "Query param prefix to drop when --drop-tracking-query=true. Repeatable.")
 	fs.StringVar(&cfg.OutDir, "out", "./vault", "Output directory.")
 	fs.StringVar(&cfg.RenderEndpoint, "render-url", "http://127.0.0.1:8000/render", "Render service endpoint.")
 	fs.IntVar(&cfg.Concurrency, "concurrency", 2, "Number of concurrent workers.")
 	fs.IntVar(&cfg.MaxPages, "max-pages", 2000, "Maximum number of pages to save.")
 	fs.IntVar(&cfg.MaxDepth, "max-depth", -1, "Maximum crawl depth (-1 means unlimited).")
 	fs.IntVar(&cfg.MaxVariantsPerPath, "max-variants-per-path", 30, "Maximum URL query variants per normalized path.")
+	fs.BoolVar(&cfg.DropTrackingQuery, "drop-tracking-query", true, "Drop known tracking query params.")
 	fs.BoolVar(&cfg.Overwrite, "overwrite", false, "Overwrite existing markdown files.")
 	fs.DurationVar(&cfg.RenderTimeout, "render-timeout", 30*time.Second, "Render request timeout.")
 	fs.IntVar(&cfg.RenderRetryMax, "render-retry-max", 2, "Render retries for timeout/5xx.")
 	fs.IntVar(&cfg.RenderWaitMS, "render-wait-ms", 1500, "Render wait in milliseconds.")
 	fs.BoolVar(&cfg.RespectRobots, "respect-robots", true, "Respect robots.txt directives.")
+	fs.BoolVar(&cfg.WriteRunReport, "write-run-report", true, "Write run-report.json in output directory.")
 
 	if err := fs.Parse(args); err != nil {
 		return Config{}, err
 	}
 
 	cfg.Starts = starts
+	cfg.DenyPathPrefixes = denyPathPrefixes
+	if len(trackingParamPrefixes) == 0 {
+		cfg.TrackingParamPrefixes = []string{
+			"utm_",
+			"fbclid",
+			"gclid",
+			"msclkid",
+			"mc_cid",
+			"mc_eid",
+			"_hsenc",
+			"_hsmi",
+		}
+	} else {
+		cfg.TrackingParamPrefixes = trackingParamPrefixes
+	}
 	if len(cfg.Starts) == 0 {
 		return Config{}, errors.New("at least one --start URL is required")
 	}
