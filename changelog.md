@@ -6,3 +6,10 @@
 - Добавлен детальный план реализации в [plan.md](C:/Projects/GO/url2doc/plan.md).
 - Добавлен список блокирующих и неблокирующих уточнений для старта разработки.
 - Инициализировано ведение истории изменений в `changelog.md`.
+- Добавлен Go-каркас проекта: `go.mod`, `cmd/url2doc`, `internal/config`, `internal/normalize`, `internal/renderclient`, `internal/app`, `internal/crawl`, `internal/mapurl`.
+- Добавлены unit-тесты для парсинга конфигурации, URL normalizer и render client retry-политики.
+- Добавлен Python render service (`FastAPI`) в `python/render_service/app.py` и `requirements.txt`.
+- Добавлены служебные скрипты `scripts/bootstrap_render.ps1`, `scripts/run_render.ps1` и `Makefile`.
+- Добавлен `.gitignore` для служебных артефактов (`python/.venv`, `vault` и т.д.).
+- README обновлен: зафиксирован текущий MVP-статус, контракт `/render` и команды быстрого запуска.
+- Пройдены проверки: `go test ./...`, `go vet ./...`, `python -m py_compile python/render_service/app.py`.

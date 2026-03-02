@@ -30,6 +30,93 @@
 
 ---
 
+## Текущий статус реализации (MVP scaffold)
+
+Реализовано на 2026-03-02:
+
+1. Go CLI-каркас (`cmd/url2doc`) с флагами:
+   - `--start` (повторяемый),
+   - `--out`,
+   - `--render-url`,
+   - `--concurrency`,
+   - `--max-pages`,
+   - `--max-variants-per-path`,
+   - `--overwrite`,
+   - `--render-timeout`,
+   - `--render-retry-max`,
+   - `--render-wait-ms`,
+   - `--respect-robots`.
+2. Базовый URL normalizer:
+   - приведение scheme/host,
+   - сортировка query,
+   - удаление fragment,
+   - фильтрация `mailto:`, `tel:`, `javascript:`, `#...`.
+3. HTTP client Go -> Python `/render` с retry на timeout/5xx.
+4. Python render service (`FastAPI`) с endpoint-ами:
+   - `GET /health`,
+   - `POST /render`.
+5. Скрипты:
+   - `scripts/bootstrap_render.ps1`,
+   - `scripts/run_render.ps1`.
+6. Quality gates:
+   - `go test ./...`,
+   - `go vet ./...`,
+   - базовая проверка синтаксиса Python.
+
+Важно:
+
+- текущий Python render backend пока `stub-httpx` (получение HTML через HTTP-клиент);
+- интеграция именно с Camoufox будет добавлена следующим этапом без ломки контракта API.
+
+### Контракт `/render` (зафиксирован)
+
+`POST /render`
+
+Request:
+
+```json
+{
+  "url": "https://example.com/docs",
+  "wait_ms": 1500,
+  "scroll": false,
+  "user_agent_profile": "default"
+}
+```
+
+Response:
+
+```json
+{
+  "request_url": "https://example.com/docs",
+  "final_url": "https://example.com/docs",
+  "status": 200,
+  "content_type": "text/html; charset=utf-8",
+  "title": "Docs",
+  "html": "<html>...</html>"
+}
+```
+
+Ошибки:
+
+- `504`: timeout рендера;
+- `502`: upstream/network ошибка внутри render service;
+- `422`: невалидный JSON body.
+
+### Быстрый старт (текущее состояние)
+
+```powershell
+make setup
+make run-render
+```
+
+В другом терминале:
+
+```powershell
+go run ./cmd/url2doc --start https://example.com/docs
+```
+
+---
+
 ## Границы и принципы
 
 ### Обход
