@@ -6,31 +6,34 @@ import (
 	"fmt"
 	"log"
 	"net/url"
+	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
 	"git.lemtech.ru/rusernam/url2doc/internal/config"
 	"git.lemtech.ru/rusernam/url2doc/internal/convert"
 	"git.lemtech.ru/rusernam/url2doc/internal/crawl"
-	"git.lemtech.ru/rusernam/url2doc/internal/extract"
-	"git.lemtech.ru/rusernam/url2doc/internal/mapurl"
 	"git.lemtech.ru/rusernam/url2doc/internal/normalize"
 	"git.lemtech.ru/rusernam/url2doc/internal/renderclient"
+	"git.lemtech.ru/rusernam/url2doc/internal/report"
+	"git.lemtech.ru/rusernam/url2doc/internal/rewrite"
 	"git.lemtech.ru/rusernam/url2doc/internal/writeout"
 )
 
 type stats struct {
-	rendered         int
-	saved            int
-	skippedExists    int
-	skippedDepth     int
-	skippedHost      int
-	skippedVisited   int
-	skippedVariants  int
-	renderErrors     int
-	writeErrors      int
-	normalizeErrors  int
-	extractLinkError int
+	rendered        int
+	saved           int
+	skippedExists   int
+	skippedDepth    int
+	skippedHost     int
+	skippedVisited  int
+	skippedVariants int
+	renderErrors    int
+	writeErrors     int
+	normalizeErrors int
+	rewriteErrors   int
+	reportErrors    int
 }
 
 func Run(ctx context.Context, cfg config.Config) error {
@@ -56,6 +59,9 @@ func Run(ctx context.Context, cfg config.Config) error {
 	}
 
 	st := stats{}
+	pagesByURL := make(map[string]report.Page)
+	edgesByKey := make(map[string]report.Edge)
+
 	for frontier.Len() > 0 {
 		if st.saved >= cfg.MaxPages {
 			log.Printf("[limit] reached max-pages=%d", cfg.MaxPages)
@@ -94,19 +100,21 @@ func Run(ctx context.Context, cfg config.Config) error {
 			continue
 		}
 
-		mdBody, err := convert.HTMLToMarkdown(resp.HTML)
+		rewritten, err := rewrite.RewriteHTMLLinks(resp.HTML, finalURL, cfg.OutDir, allowedHosts)
+		if err != nil {
+			st.rewriteErrors++
+			log.Printf("[rewrite_error] url=%s err=%v", finalURL.String(), err)
+			continue
+		}
+
+		mdBody, err := convert.HTMLToMarkdown(rewritten.HTML)
 		if err != nil {
 			st.writeErrors++
 			log.Printf("[convert_error] url=%s err=%v", finalURL.String(), err)
 			continue
 		}
 
-		outPath, err := mapurl.ToFilePath(cfg.OutDir, finalURL)
-		if err != nil {
-			st.writeErrors++
-			log.Printf("[path_error] url=%s err=%v", finalURL.String(), err)
-			continue
-		}
+		outPath := rewritten.SourcePath
 
 		doc := writeout.Document{
 			SourceURL:   item.URL.String(),
@@ -128,24 +136,37 @@ func Run(ctx context.Context, cfg config.Config) error {
 			log.Printf("[saved] url=%s path=%s", finalURL.String(), outPath)
 		}
 
-		hrefs, err := extract.HrefsFromHTML(resp.HTML)
+		relOutPath, err := filepath.Rel(cfg.OutDir, outPath)
 		if err != nil {
-			st.extractLinkError++
-			log.Printf("[extract_links_error] url=%s err=%v", finalURL.String(), err)
-			continue
+			relOutPath = outPath
+		}
+		sourceStorageKey := normalize.StorageKey(finalURL)
+		pagesByURL[sourceStorageKey] = report.Page{
+			URL:   finalURL.String(),
+			Title: resp.Title,
+			Path:  filepath.ToSlash(relOutPath),
 		}
 
-		for _, href := range hrefs {
-			resolved, err := normalize.ResolveAndNormalize(finalURL, href)
+		for _, e := range rewritten.Edges {
+			relFrom, err := filepath.Rel(cfg.OutDir, e.FromPath)
 			if err != nil {
-				continue
+				relFrom = e.FromPath
 			}
-			if _, ok := allowedHosts[strings.ToLower(resolved.Hostname())]; !ok {
-				st.skippedHost++
-				continue
+			relTo, err := filepath.Rel(cfg.OutDir, e.ToPath)
+			if err != nil {
+				relTo = e.ToPath
 			}
+			edgeKey := e.FromURL + "->" + e.ToURL
+			edgesByKey[edgeKey] = report.Edge{
+				FromURL:  e.FromURL,
+				ToURL:    e.ToURL,
+				FromPath: filepath.ToSlash(relFrom),
+				ToPath:   filepath.ToSlash(relTo),
+			}
+		}
 
-			enqueued, reason := frontier.Enqueue(resolved, item.Depth+1)
+		for _, target := range rewritten.InternalTargets {
+			enqueued, reason := frontier.Enqueue(target, item.Depth+1)
 			if enqueued {
 				continue
 			}
@@ -158,8 +179,34 @@ func Run(ctx context.Context, cfg config.Config) error {
 		}
 	}
 
-	log.Printf("[summary] rendered=%d saved=%d skipped_exists=%d skipped_depth=%d skipped_host=%d skipped_visited=%d skipped_variants=%d render_errors=%d write_errors=%d normalize_errors=%d extract_link_errors=%d",
-		st.rendered, st.saved, st.skippedExists, st.skippedDepth, st.skippedHost, st.skippedVisited, st.skippedVariants, st.renderErrors, st.writeErrors, st.normalizeErrors, st.extractLinkError)
+	pages := make([]report.Page, 0, len(pagesByURL))
+	for _, p := range pagesByURL {
+		pages = append(pages, p)
+	}
+	edges := make([]report.Edge, 0, len(edgesByKey))
+	for _, e := range edgesByKey {
+		edges = append(edges, e)
+	}
+	sort.Slice(pages, func(i, j int) bool { return pages[i].URL < pages[j].URL })
+	sort.Slice(edges, func(i, j int) bool {
+		if edges[i].FromURL == edges[j].FromURL {
+			return edges[i].ToURL < edges[j].ToURL
+		}
+		return edges[i].FromURL < edges[j].FromURL
+	})
+	if len(pages) > 0 {
+		if err := report.WriteSitemap(cfg.OutDir, pages); err != nil {
+			st.reportErrors++
+			log.Printf("[report_error] sitemap err=%v", err)
+		}
+		if err := report.WriteGraph(cfg.OutDir, pages, edges); err != nil {
+			st.reportErrors++
+			log.Printf("[report_error] graph err=%v", err)
+		}
+	}
+
+	log.Printf("[summary] rendered=%d saved=%d skipped_exists=%d skipped_depth=%d skipped_host=%d skipped_visited=%d skipped_variants=%d render_errors=%d write_errors=%d normalize_errors=%d rewrite_errors=%d report_errors=%d pages=%d edges=%d",
+		st.rendered, st.saved, st.skippedExists, st.skippedDepth, st.skippedHost, st.skippedVisited, st.skippedVariants, st.renderErrors, st.writeErrors, st.normalizeErrors, st.rewriteErrors, st.reportErrors, len(pages), len(edges))
 
 	if st.saved == 0 && st.renderErrors > 0 {
 		return fmt.Errorf("crawl finished with render errors and no saved pages")

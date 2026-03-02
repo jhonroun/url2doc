@@ -63,13 +63,20 @@
    - преобразование HTML -> Markdown,
    - детерминированный `URL -> filepath`,
    - frontmatter-комментарий с метаданными.
-6. Python render service (`FastAPI`) с endpoint-ами:
+6. Link rewrite для внутренних ссылок:
+   - внутренние `href` переписываются в относительные пути до `.md`,
+   - фрагменты `#anchor` сохраняются,
+   - внешние ссылки остаются без изменений.
+7. Генерация артефактов навигации:
+   - `sitemap.md`,
+   - `graph.json`.
+8. Python render service (`FastAPI`) с endpoint-ами:
    - `GET /health`,
    - `POST /render`.
-7. Скрипты:
+9. Скрипты:
    - `scripts/bootstrap_render.ps1`,
    - `scripts/run_render.ps1`.
-8. Quality gates:
+10. Quality gates:
    - `go test ./...`,
    - `go vet ./...`,
    - базовая проверка синтаксиса Python.

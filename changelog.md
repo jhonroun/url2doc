@@ -18,3 +18,6 @@
 - Добавлены модули `internal/extract` (извлечение ссылок), `internal/convert` (HTML -> Markdown), `internal/writeout` (frontmatter + запись `.md`).
 - Добавлен интеграционный тест `internal/app/app_test.go` на полный цикл обхода и записи в `vault`.
 - Расширены CLI-флаги: добавлен `--max-depth`.
+- Добавлен модуль `internal/rewrite`: переписывание внутренних `href` в относительные `.md` с сохранением `#anchor`.
+- Добавлен модуль `internal/report`: генерация `sitemap.md` и `graph.json`.
+- `internal/app` интегрирован с rewrite/report: сбор графа ссылок и запись отчетных артефактов после обхода.

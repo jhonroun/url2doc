@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -94,6 +95,9 @@ func TestRunCrawlsAndWritesMarkdown(t *testing.T) {
 	if !strings.Contains(content, "# Docs") {
 		t.Fatalf("root markdown missing converted heading: %q", content)
 	}
+	if !strings.Contains(content, "[Start](getting-started/index.md)") {
+		t.Fatalf("root markdown missing rewritten internal link: %q", content)
+	}
 
 	childURL, err := normalize.NormalizeURL("https://example.com/docs/getting-started/")
 	if err != nil {
@@ -105,5 +109,17 @@ func TestRunCrawlsAndWritesMarkdown(t *testing.T) {
 	}
 	if _, err := os.Stat(childPath); err != nil {
 		t.Fatalf("expected child markdown file, stat error = %v", err)
+	}
+
+	if _, err := os.Stat(filepath.Join(out, "sitemap.md")); err != nil {
+		t.Fatalf("expected sitemap.md, stat error = %v", err)
+	}
+	graphPath := filepath.Join(out, "graph.json")
+	graphData, err := os.ReadFile(graphPath)
+	if err != nil {
+		t.Fatalf("expected graph.json, read error = %v", err)
+	}
+	if !strings.Contains(string(graphData), `"from_url": "https://example.com/docs/"`) {
+		t.Fatalf("graph.json missing edge source: %q", string(graphData))
 	}
 }
