@@ -30,3 +30,9 @@ func TestParseRejectsInvalidConcurrency(t *testing.T) {
 		t.Fatal("Parse() expected error for invalid --concurrency")
 	}
 }
+
+func TestParseRejectsInvalidMaxDepth(t *testing.T) {
+	if _, err := Parse([]string{"--start", "https://example.com", "--max-depth", "-2"}); err == nil {
+		t.Fatal("Parse() expected error for invalid --max-depth")
+	}
+}

@@ -1,0 +1,109 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"git.lemtech.ru/rusernam/url2doc/internal/config"
+	"git.lemtech.ru/rusernam/url2doc/internal/mapurl"
+	"git.lemtech.ru/rusernam/url2doc/internal/normalize"
+	"git.lemtech.ru/rusernam/url2doc/internal/renderclient"
+)
+
+func TestRunCrawlsAndWritesMarkdown(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/render" {
+			http.NotFound(w, r)
+			return
+		}
+		var req renderclient.RenderRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		u, err := url.Parse(req.URL)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+
+		html := `<html><body><h1>Root</h1></body></html>`
+		switch u.Path {
+		case "/docs/":
+			html = `<html><body><h1>Docs</h1><a href="/docs/getting-started">Start</a><a href="https://external.example.org/x">Out</a></body></html>`
+		case "/docs/getting-started/":
+			html = `<html><body><h1>Getting Started</h1></body></html>`
+		}
+
+		resp := renderclient.RenderResponse{
+			RequestURL:  req.URL,
+			FinalURL:    u.String(),
+			Status:      200,
+			ContentType: "text/html; charset=utf-8",
+			Title:       strings.TrimPrefix(u.Path, "/"),
+			HTML:        html,
+		}
+		_ = json.NewEncoder(w).Encode(resp)
+	}))
+	defer server.Close()
+
+	out := t.TempDir()
+	cfg := config.Config{
+		Starts:             []string{"https://example.com/docs"},
+		OutDir:             out,
+		RenderEndpoint:     server.URL + "/render",
+		Concurrency:        1,
+		MaxPages:           10,
+		MaxDepth:           -1,
+		MaxVariantsPerPath: 30,
+		Overwrite:          true,
+		RenderTimeout:      5 * time.Second,
+		RenderRetryMax:     0,
+		RenderWaitMS:       0,
+		RespectRobots:      true,
+	}
+
+	if err := Run(context.Background(), cfg); err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+
+	rootURL, err := normalize.NormalizeURL("https://example.com/docs/")
+	if err != nil {
+		t.Fatalf("normalize root error = %v", err)
+	}
+	rootPath, err := mapurl.ToFilePath(out, rootURL)
+	if err != nil {
+		t.Fatalf("map root path error = %v", err)
+	}
+
+	data, err := os.ReadFile(rootPath)
+	if err != nil {
+		t.Fatalf("ReadFile(root) error = %v", err)
+	}
+	content := string(data)
+	if !strings.Contains(content, "source: https://example.com/docs/") {
+		t.Fatalf("root markdown missing source metadata: %q", content)
+	}
+	if !strings.Contains(content, "# Docs") {
+		t.Fatalf("root markdown missing converted heading: %q", content)
+	}
+
+	childURL, err := normalize.NormalizeURL("https://example.com/docs/getting-started/")
+	if err != nil {
+		t.Fatalf("normalize child error = %v", err)
+	}
+	childPath, err := mapurl.ToFilePath(out, childURL)
+	if err != nil {
+		t.Fatalf("map child path error = %v", err)
+	}
+	if _, err := os.Stat(childPath); err != nil {
+		t.Fatalf("expected child markdown file, stat error = %v", err)
+	}
+}

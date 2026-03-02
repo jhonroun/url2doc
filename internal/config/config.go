@@ -14,6 +14,7 @@ type Config struct {
 	RenderEndpoint     string
 	Concurrency        int
 	MaxPages           int
+	MaxDepth           int
 	MaxVariantsPerPath int
 	Overwrite          bool
 	RenderTimeout      time.Duration
@@ -47,6 +48,7 @@ func Parse(args []string) (Config, error) {
 	fs.StringVar(&cfg.RenderEndpoint, "render-url", "http://127.0.0.1:8000/render", "Render service endpoint.")
 	fs.IntVar(&cfg.Concurrency, "concurrency", 2, "Number of concurrent workers.")
 	fs.IntVar(&cfg.MaxPages, "max-pages", 2000, "Maximum number of pages to save.")
+	fs.IntVar(&cfg.MaxDepth, "max-depth", -1, "Maximum crawl depth (-1 means unlimited).")
 	fs.IntVar(&cfg.MaxVariantsPerPath, "max-variants-per-path", 30, "Maximum URL query variants per normalized path.")
 	fs.BoolVar(&cfg.Overwrite, "overwrite", false, "Overwrite existing markdown files.")
 	fs.DurationVar(&cfg.RenderTimeout, "render-timeout", 30*time.Second, "Render request timeout.")
@@ -67,6 +69,9 @@ func Parse(args []string) (Config, error) {
 	}
 	if cfg.MaxPages < 1 {
 		return Config{}, fmt.Errorf("invalid --max-pages: %d", cfg.MaxPages)
+	}
+	if cfg.MaxDepth < -1 {
+		return Config{}, fmt.Errorf("invalid --max-depth: %d", cfg.MaxDepth)
 	}
 	if cfg.MaxVariantsPerPath < 1 {
 		return Config{}, fmt.Errorf("invalid --max-variants-per-path: %d", cfg.MaxVariantsPerPath)

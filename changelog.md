@@ -14,3 +14,7 @@
 - Уточнен `.gitignore`: добавлены `**/__pycache__/` и `*.pyc`; удален случайно попавший `pyc`-артефакт.
 - README обновлен: зафиксирован текущий MVP-статус, контракт `/render` и команды быстрого запуска.
 - Пройдены проверки: `go test ./...`, `go vet ./...`, `python -m py_compile python/render_service/app.py`.
+- Реализован базовый BFS-обход в `internal/app` с same-host фильтром, `visited` и лимитами `max-pages/max-depth/max-variants-per-path`.
+- Добавлены модули `internal/extract` (извлечение ссылок), `internal/convert` (HTML -> Markdown), `internal/writeout` (frontmatter + запись `.md`).
+- Добавлен интеграционный тест `internal/app/app_test.go` на полный цикл обхода и записи в `vault`.
+- Расширены CLI-флаги: добавлен `--max-depth`.

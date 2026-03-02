@@ -40,6 +40,7 @@
    - `--render-url`,
    - `--concurrency`,
    - `--max-pages`,
+   - `--max-depth`,
    - `--max-variants-per-path`,
    - `--overwrite`,
    - `--render-timeout`,
@@ -52,13 +53,23 @@
    - удаление fragment,
    - фильтрация `mailto:`, `tel:`, `javascript:`, `#...`.
 3. HTTP client Go -> Python `/render` с retry на timeout/5xx.
-4. Python render service (`FastAPI`) с endpoint-ами:
+4. Базовый цикл краулинга (BFS):
+   - очередь URL (`frontier`),
+   - `visited`,
+   - лимит `maxVariantsPerPath`,
+   - same-host фильтрация,
+   - извлечение ссылок из HTML.
+5. Запись markdown в `vault/<host>/...`:
+   - преобразование HTML -> Markdown,
+   - детерминированный `URL -> filepath`,
+   - frontmatter-комментарий с метаданными.
+6. Python render service (`FastAPI`) с endpoint-ами:
    - `GET /health`,
    - `POST /render`.
-5. Скрипты:
+7. Скрипты:
    - `scripts/bootstrap_render.ps1`,
    - `scripts/run_render.ps1`.
-6. Quality gates:
+8. Quality gates:
    - `go test ./...`,
    - `go vet ./...`,
    - базовая проверка синтаксиса Python.
@@ -113,6 +124,17 @@ make run-render
 
 ```powershell
 go run ./cmd/url2doc --start https://example.com/docs
+```
+
+Пример с явными лимитами:
+
+```powershell
+go run ./cmd/url2doc `
+  --start https://example.com/docs `
+  --out ./vault `
+  --max-pages 200 `
+  --max-depth 3 `
+  --max-variants-per-path 20
 ```
 
 ---
