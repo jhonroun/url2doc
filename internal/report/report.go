@@ -33,6 +33,7 @@ type RunConfig struct {
 	OutDir                string   `json:"out_dir"`
 	RenderEndpoint        string   `json:"render_endpoint"`
 	AutoRenderService     bool     `json:"auto_render_service"`
+	Browser               bool     `json:"browser"`
 	Concurrency           int      `json:"concurrency"`
 	MaxPages              int      `json:"max_pages"`
 	MaxDepth              int      `json:"max_depth"`

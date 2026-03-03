@@ -8,7 +8,11 @@
 
 Go CLI that crawls documentation websites and saves them as local Markdown files.
 
-BFS-crawls a site, renders JavaScript pages via a browser backend (camoufox / playwright), converts HTML to Markdown with correct headings, links, and images.
+BFS-crawls a site and converts HTML to Markdown with correct headings, links, and images.
+
+**Two fetch modes:**
+- **Default** — native Go HTTP client: fast, zero Python dependency, ideal for SSR / static sites
+- **`--browser`** — browser backend (camoufox / playwright) for CSR / SPA sites with heavy JavaScript
 
 > Built entirely with AI. Inspired by [markdowner](https://github.com/supermemoryai/markdowner).
 
@@ -30,15 +34,15 @@ BFS-crawls a site, renders JavaScript pages via a browser backend (camoufox / pl
 ## Quick Start
 
 ```bash
-# 1. Set up the render service (once)
-make setup         # Windows
-# or manually on Linux/macOS — see Installation
-
-# 2. Build
+# 1. Build
 make build
 
-# 3. Crawl
+# 2. Crawl an SSR / static site (no Python needed)
 ./bin/url2doc https://docs.example.com
+
+# 3. For JS-heavy (CSR / SPA) sites — set up render service and use --browser
+make setup
+./bin/url2doc --browser https://app.example.com
 ```
 
 Output is saved to `docs.example.com/` (defaults to the start URL's hostname).
@@ -52,7 +56,7 @@ Output is saved to `docs.example.com/` (defaults to the start URL's hostname).
 | Component   | Minimum version |
 |-------------|-----------------|
 | Go          | 1.22+           |
-| Python      | 3.9+            |
+| Python      | 3.9+ (only required for `--browser` mode) |
 | PowerShell  | 5.1+ (Windows, bootstrap only) |
 
 ### Via eget (pre-built binary)
@@ -67,7 +71,7 @@ eget jhonroun/url2doc --to /usr/local/bin
 eget jhonroun/url2doc --to C:\tools
 ```
 
-Then set up the Python render service (required for JavaScript rendering):
+To use `--browser` mode, set up the Python render service:
 
 **Linux / macOS:**
 ```bash
@@ -89,7 +93,7 @@ cd render-service
 powershell -ExecutionPolicy Bypass -File scripts/bootstrap_render.ps1
 ```
 
-After setup, `url2doc` starts the render service automatically on first use
+After setup, `url2doc --browser` starts the render service automatically on first use
 (`--auto-render-service=true` by default).
 
 ### From source
@@ -150,10 +154,11 @@ url2doc --overwrite https://docs.example.com
 
 - Start URL path is used as an automatic crawl constraint:
   `https://example.com/docs/api` → only pages under `/docs/api/...`
+- Native Go HTTP client is used by default (no Python). Add `--browser` for JS-heavy sites
 - Images are downloaded and embedded as local relative paths (`_assets/`)
 - Every `.md` file gets a navigation footer with a link to the sitemap
 - `robots.txt` rules are respected
-- The render service is started automatically on first run
+- With `--browser`: the render service is started automatically on first run
 
 ---
 
@@ -165,6 +170,7 @@ url2doc --overwrite https://docs.example.com
 |------|---------|-------------|
 | `<url>` / `--start` | — | Start URL. `--start` is repeatable |
 | `--out` | `<hostname>` | Output directory |
+| `--browser` | `false` | Use browser backend (camoufox/playwright) for CSR/SPA sites |
 | `--max-pages` | `2000` | Max pages to save |
 | `--max-depth`, `--depth` | `50` | Max crawl depth (`-1` = unlimited) |
 | `--overwrite` | `false` | Overwrite existing `.md` files |
@@ -241,8 +247,9 @@ cmd/url2doc/main.go
 app.Run():
   ├── urlfilter                    — URL filtering (allow/deny path, tracking)
   ├── robots.Checker               — robots.txt enforcement
-  ├── Worker pool (goroutines)     — parallel rendering
-  │     └── renderclient           — POST /render → Python FastAPI
+  ├── Worker pool (goroutines)     — parallel fetch
+  │     ├── httpclient             — native Go HTTP (default, no Python)
+  │     └── renderclient           — POST /render → Python FastAPI (only with --browser)
   ├── convert.CleanHTMLWithOptions — HTML noise removal (nav/sidebar/…)
   ├── imgcache.RewriteHTMLImages   — image download & rewrite
   ├── convert.HTMLToMarkdownWithOptions — HTML → Markdown
@@ -257,8 +264,9 @@ app.Run():
 |---------|------|---------|
 | `internal/app` | [app.go](internal/app/app.go) | BFS orchestration |
 | `internal/config` | [config.go](internal/config/config.go) | CLI flags |
+| `internal/httpclient` | [httpclient.go](internal/httpclient/httpclient.go) | Native Go HTTP client (default backend) |
 | `internal/renderservice` | [manager.go](internal/renderservice/manager.go) | Auto-start Python uvicorn |
-| `internal/renderclient` | [client.go](internal/renderclient/client.go) | Render service HTTP client |
+| `internal/renderclient` | [client.go](internal/renderclient/client.go) | Render service HTTP client (`--browser`) |
 | `internal/crawl` | [frontier.go](internal/crawl/frontier.go) | BFS queue |
 | `internal/urlfilter` | [urlfilter.go](internal/urlfilter/urlfilter.go) | URL filtering |
 | `internal/normalize` | [normalize.go](internal/normalize/normalize.go) | URL normalisation |
@@ -279,8 +287,8 @@ Browser backend for rendering JavaScript pages. Located in `python/render_servic
 ### Starting
 
 ```bash
-# Automatic (from url2doc when --auto-render-service=true)
-url2doc https://example.com
+# Automatic (from url2doc when --browser --auto-render-service=true)
+url2doc --browser https://example.com
 
 # Manual
 make run-render
@@ -412,7 +420,8 @@ url2doc/
 │   ├── imgcache/               # Image download & cache
 │   ├── mapurl/                 # URL → file path
 │   ├── normalize/              # URL normalisation
-│   ├── renderclient/           # HTTP client for render service
+│   ├── httpclient/             # Native Go HTTP client (default backend)
+│   ├── renderclient/           # HTTP client for render service (--browser)
 │   ├── renderservice/          # Auto-start Python uvicorn
 │   ├── report/                 # Report generation
 │   ├── rewrite/                # Link rewriting

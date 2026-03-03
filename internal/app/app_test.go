@@ -59,6 +59,7 @@ func TestRunCrawlsAndWritesMarkdown(t *testing.T) {
 	cfg := config.Config{
 		Starts:               []string{"https://example.com/docs"},
 		OutDir:               out,
+		Browser:              true,
 		RenderEndpoint:       server.URL + "/render",
 		Concurrency:          1,
 		MaxPages:             10,
@@ -193,6 +194,7 @@ Allow: /public/
 	cfg := config.Config{
 		Starts:                []string{server.URL + "/docs"},
 		OutDir:                out,
+		Browser:               true,
 		RenderEndpoint:        server.URL + "/render",
 		Concurrency:           1,
 		MaxPages:              10,
@@ -288,6 +290,7 @@ func TestRunReturnsHelpfulErrorWhenRenderServiceUnavailable(t *testing.T) {
 	cfg := config.Config{
 		Starts:             []string{"https://example.com/docs"},
 		OutDir:             t.TempDir(),
+		Browser:            true,
 		RenderEndpoint:     renderURL,
 		Concurrency:        1,
 		MaxPages:           1,
@@ -308,5 +311,69 @@ func TestRunReturnsHelpfulErrorWhenRenderServiceUnavailable(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "render service unavailable at") {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+// TestRunGoHTTPClientCrawl verifies that the native Go HTTP client backend
+// (Browser=false) crawls an httptest server and writes the expected Markdown.
+func TestRunGoHTTPClientCrawl(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/docs/", "/docs":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write([]byte(`<html><head><title>Docs</title></head><body><h1>Docs</h1><a href="/docs/guide/">Guide</a></body></html>`))
+		case "/docs/guide/", "/docs/guide":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write([]byte(`<html><head><title>Guide</title></head><body><h1>Guide</h1></body></html>`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	out := t.TempDir()
+	cfg := config.Config{
+		Starts:             []string{server.URL + "/docs/"},
+		OutDir:             out,
+		Browser:            false, // native Go HTTP client
+		Concurrency:        1,
+		MaxPages:           10,
+		MaxDepth:           -1,
+		MaxVariantsPerPath: 30,
+		CleanerUseDefaults: true,
+		Overwrite:          true,
+		RenderTimeout:      5 * time.Second,
+		RenderRetryMax:     0,
+		RespectRobots:      false,
+		WriteRunReport:     true,
+	}
+
+	if err := Run(context.Background(), cfg); err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+
+	rootURL, err := normalize.NormalizeURL(server.URL + "/docs/")
+	if err != nil {
+		t.Fatalf("normalize root error = %v", err)
+	}
+	rootPath, err := mapurl.ToFilePath(out, rootURL)
+	if err != nil {
+		t.Fatalf("map root path error = %v", err)
+	}
+
+	data, err := os.ReadFile(rootPath)
+	if err != nil {
+		t.Fatalf("ReadFile(root) error = %v", err)
+	}
+	content := string(data)
+	if !strings.Contains(content, "# Docs") {
+		t.Fatalf("root markdown missing heading: %q", content)
+	}
+	if !strings.Contains(content, "[Guide](guide/index.md)") {
+		t.Fatalf("root markdown missing internal link: %q", content)
+	}
+
+	if _, err := os.Stat(filepath.Join(out, "run-report.json")); err != nil {
+		t.Fatalf("expected run-report.json, stat error = %v", err)
 	}
 }

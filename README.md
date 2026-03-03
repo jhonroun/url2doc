@@ -8,7 +8,11 @@
 
 CLI-утилита на Go для автоматического сохранения документации с веб-сайтов в Markdown.
 
-Обходит сайт в ширину (BFS), рендерит JavaScript-страницы через браузерный backend (camoufox/playwright), конвертирует HTML в Markdown с правильной разметкой заголовков, ссылок и изображений.
+Обходит сайт в ширину (BFS), конвертирует HTML в Markdown с правильной разметкой заголовков, ссылок и изображений.
+
+**Два режима загрузки:**
+- **По умолчанию** — нативный Go HTTP-клиент: быстрый, без зависимостей, подходит для SSR/статических сайтов
+- **`--browser`** — браузерный backend (camoufox/playwright) для CSR/SPA-сайтов с тяжёлым JavaScript
 
 Данный инструмент полностью построен с помощью ИИ.
 Надобность возникла, когда наткнулся на [markdowner](https://github.com/supermemoryai/markdowner)
@@ -31,14 +35,15 @@ CLI-утилита на Go для автоматического сохране�
 ## Быстрый старт
 
 ```powershell
-# 1. Установить зависимости render service (однократно)
-make setup
-
-# 2. Собрать бинарник
+# 1. Собрать бинарник
 make build
 
-# 3. Сохранить документацию
+# 2. Сохранить документацию (SSR/статический сайт — Python не нужен)
 ./bin/url2doc https://docs.example.com
+
+# 3. Для JavaScript-heavy (CSR/SPA) сайтов — установить render service и использовать --browser
+make setup
+./bin/url2doc --browser https://app.example.com
 ```
 
 Результат сохраняется в директорию `docs.example.com/` (по умолчанию — hostname стартового URL).
@@ -85,7 +90,7 @@ Expand-Archive render-service.zip; cd render-service
 powershell -ExecutionPolicy Bypass -File scripts/bootstrap_render.ps1
 ```
 
-При запуске с `--auto-render-service=true` (по умолчанию) url2doc поднимет сервис автоматически.
+При запуске с `--browser --auto-render-service=true` url2doc поднимет render service автоматически.
 
 ### Сборка из исходников
 
@@ -141,10 +146,11 @@ url2doc --overwrite https://docs.example.com
 ### Поведение по умолчанию
 
 - Стартовый URL обходится с учётом пути: `https://example.com/docs/api` → только `/docs/api/...`
+- Используется нативный Go HTTP-клиент (без Python). Для JS-heavy сайтов добавьте `--browser`
 - Изображения скачиваются и встраиваются как локальные относительные пути (`_assets/`)
 - Все `.md` файлы содержат навигационный футер с ссылкой на sitemap
 - Учитываются правила `robots.txt`
-- Render service поднимается автоматически при первом запуске
+- При `--browser`: render service поднимается автоматически при первом запуске
 
 ---
 
@@ -156,6 +162,7 @@ url2doc --overwrite https://docs.example.com
 |------|-------------|----------|
 | `<url>` / `--start` | — | Стартовый URL. `--start` повторяем |
 | `--out` | `<hostname>` | Выходной каталог |
+| `--browser` | `false` | Использовать браузерный backend (camoufox/playwright) для CSR/SPA-сайтов |
 | `--max-pages` | `2000` | Максимум сохранённых страниц |
 | `--max-depth`, `--depth` | `50` | Максимальная глубина обхода (`-1` = без лимита) |
 | `--overwrite` | `false` | Перезаписывать существующие `.md` файлы |
@@ -231,8 +238,9 @@ cmd/url2doc/main.go
 app.Run():
   ├── urlfilter                -- фильтрация URL (allow/deny path, tracking)
   ├── robots.Checker           -- проверки robots.txt
-  ├── Worker pool (goroutines) -- параллельный рендер
-  │     └── renderclient       -- POST /render → Python FastAPI
+  ├── Worker pool (goroutines) -- параллельный fetch
+  │     ├── httpclient         -- нативный Go HTTP (default, без Python)
+  │     └── renderclient       -- POST /render → Python FastAPI (только при --browser)
   ├── convert.CleanHTMLWithOptions  -- очистка HTML (nav/sidebar/...)
   ├── imgcache.RewriteHTMLImages    -- скачивание и встраивание изображений
   ├── convert.HTMLToMarkdownWithOptions  -- HTML → Markdown
@@ -247,8 +255,9 @@ app.Run():
 |-------|------|-----------|
 | `internal/app` | [app.go](internal/app/app.go) | BFS-оркестрация |
 | `internal/config` | [config.go](internal/config/config.go) | CLI флаги |
+| `internal/httpclient` | [httpclient.go](internal/httpclient/httpclient.go) | Нативный Go HTTP-клиент (default backend) |
 | `internal/renderservice` | [manager.go](internal/renderservice/manager.go) | Автостарт Python uvicorn |
-| `internal/renderclient` | [client.go](internal/renderclient/client.go) | HTTP-клиент render service |
+| `internal/renderclient` | [client.go](internal/renderclient/client.go) | HTTP-клиент render service (--browser) |
 | `internal/crawl` | [frontier.go](internal/crawl/frontier.go) | BFS-очередь |
 | `internal/urlfilter` | [urlfilter.go](internal/urlfilter/urlfilter.go) | Фильтрация URL |
 | `internal/normalize` | [normalize.go](internal/normalize/normalize.go) | Нормализация URL |

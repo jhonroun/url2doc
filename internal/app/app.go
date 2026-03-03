@@ -15,6 +15,7 @@ import (
 	"git.lemtech.ru/rusernam/url2doc/internal/config"
 	"git.lemtech.ru/rusernam/url2doc/internal/convert"
 	"git.lemtech.ru/rusernam/url2doc/internal/crawl"
+	"git.lemtech.ru/rusernam/url2doc/internal/httpclient"
 	"git.lemtech.ru/rusernam/url2doc/internal/imgcache"
 	"git.lemtech.ru/rusernam/url2doc/internal/normalize"
 	"git.lemtech.ru/rusernam/url2doc/internal/renderclient"
@@ -24,6 +25,10 @@ import (
 	"git.lemtech.ru/rusernam/url2doc/internal/urlfilter"
 	"git.lemtech.ru/rusernam/url2doc/internal/writeout"
 )
+
+// fetchFunc is the unified page-fetch abstraction accepted by renderWorker.
+// Both the native Go HTTP client and the browser render client satisfy it.
+type fetchFunc func(ctx context.Context, rawURL string) (renderclient.RenderResponse, error)
 
 type stats struct {
 	rendered         int
@@ -55,7 +60,24 @@ type renderResult struct {
 
 func Run(ctx context.Context, cfg config.Config) error {
 	startedAt := time.Now().UTC()
-	client := renderclient.New(cfg.RenderEndpoint, cfg.RenderTimeout, cfg.RenderRetryMax)
+
+	// Build the fetch function based on --browser.
+	// Without --browser the fast native Go HTTP client is used; no Python service needed.
+	// With --browser the Python render service (camoufox/playwright) handles JS-heavy pages.
+	var fetch fetchFunc
+	if cfg.Browser {
+		rc := renderclient.New(cfg.RenderEndpoint, cfg.RenderTimeout, cfg.RenderRetryMax)
+		waitMS := cfg.RenderWaitMS
+		fetch = func(ctx context.Context, rawURL string) (renderclient.RenderResponse, error) {
+			return rc.Render(ctx, renderclient.RenderRequest{URL: rawURL, WaitMS: waitMS})
+		}
+		log.Printf("[info] render backend: browser (camoufox/playwright) via %s", cfg.RenderEndpoint)
+	} else {
+		hc := httpclient.New(cfg.RenderTimeout)
+		fetch = hc.Fetch
+		log.Printf("[info] render backend: native Go HTTP client")
+	}
+
 	frontier, err := crawl.NewFrontier(cfg.MaxVariantsPerPath)
 	if err != nil {
 		return err
@@ -151,7 +173,7 @@ func Run(ctx context.Context, cfg config.Config) error {
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
-			renderWorker(ctx, client, cfg.RenderWaitMS, jobs, results)
+			renderWorker(ctx, fetch, jobs, results)
 		}()
 	}
 
@@ -381,6 +403,7 @@ func Run(ctx context.Context, cfg config.Config) error {
 				OutDir:                cfg.OutDir,
 				RenderEndpoint:        cfg.RenderEndpoint,
 				AutoRenderService:     cfg.AutoRenderService,
+				Browser:               cfg.Browser,
 				Concurrency:           cfg.Concurrency,
 				MaxPages:              cfg.MaxPages,
 				MaxDepth:              cfg.MaxDepth,
@@ -489,8 +512,7 @@ func appendNavFooter(body, outPath, outDir string) string {
 
 func renderWorker(
 	ctx context.Context,
-	client *renderclient.Client,
-	waitMS int,
+	fetch fetchFunc,
 	jobs <-chan crawl.Item,
 	results chan<- renderResult,
 ) {
@@ -502,10 +524,7 @@ func renderWorker(
 			if !ok {
 				return
 			}
-			resp, err := client.Render(ctx, renderclient.RenderRequest{
-				URL:    item.URL.String(),
-				WaitMS: waitMS,
-			})
+			resp, err := fetch(ctx, item.URL.String())
 			select {
 			case results <- renderResult{item: item, resp: resp, err: err}:
 			case <-ctx.Done():

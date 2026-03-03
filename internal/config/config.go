@@ -16,6 +16,7 @@ type Config struct {
 	OutDir                string
 	RenderEndpoint        string
 	AutoRenderService     bool
+	Browser               bool // use Python browser render service (camoufox); default false = Go HTTP client
 	Concurrency           int
 	MaxPages              int
 	MaxDepth              int
@@ -98,8 +99,9 @@ func Parse(args []string) (Config, error) {
 	fs.Var(&outArg, "out", "Output directory. Default: <host> for single start URL, otherwise ./vault.")
 
 	cfg := Config{}
-	fs.StringVar(&cfg.RenderEndpoint, "render-url", "http://127.0.0.1:8000/render", "Render service endpoint.")
-	fs.BoolVar(&cfg.AutoRenderService, "auto-render-service", true, "Auto-start local render service when --render-url points to localhost.")
+	fs.StringVar(&cfg.RenderEndpoint, "render-url", "http://127.0.0.1:8000/render", "Render service endpoint (used only with --browser).")
+	fs.BoolVar(&cfg.Browser, "browser", false, "Use browser render service (camoufox/playwright) for JS-heavy sites (CSR). Without this flag url2doc uses a fast native Go HTTP client.")
+	fs.BoolVar(&cfg.AutoRenderService, "auto-render-service", true, "Auto-start local render service when --browser is set and --render-url points to localhost.")
 	fs.IntVar(&cfg.Concurrency, "concurrency", 2, "Number of concurrent workers.")
 	fs.IntVar(&cfg.MaxPages, "max-pages", 2000, "Maximum number of pages to save.")
 	fs.IntVar(&cfg.MaxDepth, "max-depth", 50, "Maximum crawl depth (-1 means unlimited).")
@@ -140,7 +142,7 @@ func Parse(args []string) (Config, error) {
 		fmt.Fprintln(out, "  url2doc --start https://example.com/docs --start https://example.com/api --out ./vault")
 		fmt.Fprintln(out)
 		fmt.Fprintln(out, "Flags:")
-		for _, name := range []string{"start", "out", "max-pages", "max-depth", "depth", "overwrite", "concurrency", "deny-path-prefix", "allow-path-prefix", "save-images"} {
+		for _, name := range []string{"start", "out", "browser", "max-pages", "max-depth", "depth", "overwrite", "concurrency", "deny-path-prefix", "allow-path-prefix", "save-images"} {
 			f := fs.Lookup(name)
 			if f == nil {
 				continue

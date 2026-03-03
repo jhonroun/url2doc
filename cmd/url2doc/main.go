@@ -32,7 +32,8 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	if cfg.AutoRenderService {
+	// The Python render service (camoufox/playwright) is only needed when --browser is set.
+	if cfg.Browser && cfg.AutoRenderService {
 		stopRender, err := renderservice.EnsureLocal(ctx, cfg.RenderEndpoint, cfg.RenderTimeout)
 		if err != nil {
 			log.Fatalf("render service error: %v", err)
