@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path"
 	"strings"
 	"time"
 )
@@ -19,6 +20,7 @@ type Config struct {
 	MaxPages              int
 	MaxDepth              int
 	MaxVariantsPerPath    int
+	AllowPathPrefixes     []string
 	DenyPathPrefixes      []string
 	DropTrackingQuery     bool
 	TrackingParamPrefixes []string
@@ -26,6 +28,7 @@ type Config struct {
 	CleanerDropTags       []string
 	CleanerDropHints      []string
 	CleanerDropSelectors  []string
+	SaveImages            bool
 	Overwrite             bool
 	RenderTimeout         time.Duration
 	RenderRetryMax        int
@@ -75,6 +78,7 @@ func Parse(args []string) (Config, error) {
 	fs.SetOutput(os.Stderr)
 
 	var starts stringSlice
+	var allowPathPrefixes stringSlice
 	var denyPathPrefixes stringSlice
 	var trackingParamPrefixes stringSlice
 	var cleanerDropTags stringSlice
@@ -85,6 +89,7 @@ func Parse(args []string) (Config, error) {
 	var showAdvancedHelp bool
 
 	fs.Var(&starts, "start", "Start URL. Repeatable.")
+	fs.Var(&allowPathPrefixes, "allow-path-prefix", "Only crawl URLs whose path starts with prefix. Auto-derived from start URL path if single start. Repeatable.")
 	fs.Var(&denyPathPrefixes, "deny-path-prefix", "Skip URL if normalized path starts with prefix. Repeatable.")
 	fs.Var(&trackingParamPrefixes, "tracking-param-prefix", "Query param prefix to drop when --drop-tracking-query=true. Repeatable.")
 	fs.Var(&cleanerDropTags, "cleaner-drop-tag", "HTML tag to drop during content cleanup. Repeatable.")
@@ -102,10 +107,11 @@ func Parse(args []string) (Config, error) {
 	fs.IntVar(&cfg.MaxVariantsPerPath, "max-variants-per-path", 30, "Maximum URL query variants per normalized path.")
 	fs.BoolVar(&cfg.DropTrackingQuery, "drop-tracking-query", true, "Drop known tracking query params.")
 	fs.BoolVar(&cfg.CleanerUseDefaults, "cleaner-use-default-rules", true, "Use default HTML cleanup rules before conversion.")
+	fs.BoolVar(&cfg.SaveImages, "save-images", true, "Download images and embed them with local relative paths.")
 	fs.BoolVar(&cfg.Overwrite, "overwrite", false, "Overwrite existing markdown files.")
 	fs.DurationVar(&cfg.RenderTimeout, "render-timeout", 60*time.Second, "Render request timeout.")
 	fs.IntVar(&cfg.RenderRetryMax, "render-retry-max", 2, "Render retries for timeout/5xx.")
-	fs.IntVar(&cfg.RenderWaitMS, "render-wait-ms", 1500, "Render wait in milliseconds.")
+	fs.IntVar(&cfg.RenderWaitMS, "render-wait-ms", 3000, "Milliseconds to wait after page load before capturing HTML.")
 	fs.BoolVar(&cfg.RespectRobots, "respect-robots", true, "Respect robots.txt directives.")
 	fs.StringVar(&cfg.RobotsUserAgent, "robots-user-agent", "url2doc-bot", "User-Agent value for robots.txt checks.")
 	fs.BoolVar(&cfg.WriteRunReport, "write-run-report", true, "Write run-report.json and run-report.md in output directory.")
@@ -129,12 +135,12 @@ func Parse(args []string) (Config, error) {
 		fmt.Fprintln(out, "  url2doc [flags] --start <url> [--start <url> ...]")
 		fmt.Fprintln(out)
 		fmt.Fprintln(out, "Examples:")
-		fmt.Fprintln(out, "  url2doc https://example.com")
-		fmt.Fprintln(out, "  url2doc --max-pages 500 --depth 10 https://example.com/docs")
+		fmt.Fprintln(out, "  url2doc https://docs.example.com")
+		fmt.Fprintln(out, "  url2doc --max-pages 500 --depth 10 https://example.com/docs/api")
 		fmt.Fprintln(out, "  url2doc --start https://example.com/docs --start https://example.com/api --out ./vault")
 		fmt.Fprintln(out)
 		fmt.Fprintln(out, "Flags:")
-		for _, name := range []string{"start", "out", "max-pages", "max-depth", "depth", "overwrite", "concurrency", "deny-path-prefix"} {
+		for _, name := range []string{"start", "out", "max-pages", "max-depth", "depth", "overwrite", "concurrency", "deny-path-prefix", "allow-path-prefix", "save-images"} {
 			f := fs.Lookup(name)
 			if f == nil {
 				continue
@@ -154,6 +160,12 @@ func Parse(args []string) (Config, error) {
 		fmt.Fprintf(out, "  --version, -v\n    \tShow version and exit.\n")
 		fmt.Fprintln(out)
 		fmt.Fprintln(out, "Run --help-advanced to see all flags (render tuning, robots.txt, tracking params).")
+	}
+
+	// Show help on empty invocation
+	if len(args) == 0 {
+		fs.Usage()
+		return Config{}, flag.ErrHelp
 	}
 
 	if err := fs.Parse(reorderArgsForFlagParsing(args, fs)); err != nil {
@@ -179,6 +191,14 @@ func Parse(args []string) (Config, error) {
 	for _, s := range cfg.Starts {
 		if !strings.HasPrefix(s, "http://") && !strings.HasPrefix(s, "https://") {
 			return Config{}, fmt.Errorf("start URL must include scheme (e.g. https://%s)", s)
+		}
+	}
+
+	cfg.AllowPathPrefixes = allowPathPrefixes
+	// Auto-derive path constraint: single start with non-root path → limit crawl to that subtree
+	if len(cfg.AllowPathPrefixes) == 0 && len(cfg.Starts) == 1 {
+		if prefix := startPathPrefix(cfg.Starts[0]); prefix != "" {
+			cfg.AllowPathPrefixes = []string{prefix}
 		}
 	}
 
@@ -237,6 +257,22 @@ func Parse(args []string) (Config, error) {
 	}
 
 	return cfg, nil
+}
+
+// startPathPrefix returns the parent directory of the start URL path if it is
+// non-root (e.g. /docs/api/ → /docs/api, /invest/intro/ → /invest/intro).
+// Returns "" for root paths so that no restriction is applied.
+func startPathPrefix(rawURL string) string {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return ""
+	}
+	p := path.Clean("/" + u.Path)
+	if p == "/" || p == "" || p == "." {
+		return ""
+	}
+	// Strip trailing slash for the prefix check, but keep the path segment
+	return strings.TrimRight(p, "/")
 }
 
 func inferOutputDir(starts []string) string {

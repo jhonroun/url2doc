@@ -1,14 +1,8 @@
 BIN_DIR := bin
 BIN_NAME := url2doc$(shell go env GOEXE)
 BIN_PATH := $(BIN_DIR)/$(BIN_NAME)
-VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
+VERSION ?= $(shell git describe --tags --exact-match 2>/dev/null || git describe --tags --always --dirty 2>/dev/null || echo "dev")
 LDFLAGS := -X git.lemtech.ru/rusernam/url2doc/internal/version.Version=$(VERSION)
-
-ifeq ($(OS),Windows_NT)
-MKDIR_BIN = if not exist "$(BIN_DIR)" mkdir "$(BIN_DIR)"
-else
-MKDIR_BIN = mkdir -p "$(BIN_DIR)"
-endif
 
 setup:
 	powershell -ExecutionPolicy Bypass -File scripts/bootstrap_render.ps1
@@ -26,7 +20,7 @@ vet:
 	go vet ./...
 
 build:
-	$(MKDIR_BIN)
+	mkdir -p $(BIN_DIR)
 	go build -ldflags="$(LDFLAGS)" -o $(BIN_PATH) ./cmd/url2doc
 
 smoke:

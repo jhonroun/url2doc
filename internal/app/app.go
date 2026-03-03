@@ -15,6 +15,7 @@ import (
 	"git.lemtech.ru/rusernam/url2doc/internal/config"
 	"git.lemtech.ru/rusernam/url2doc/internal/convert"
 	"git.lemtech.ru/rusernam/url2doc/internal/crawl"
+	"git.lemtech.ru/rusernam/url2doc/internal/imgcache"
 	"git.lemtech.ru/rusernam/url2doc/internal/normalize"
 	"git.lemtech.ru/rusernam/url2doc/internal/renderclient"
 	"git.lemtech.ru/rusernam/url2doc/internal/report"
@@ -31,6 +32,7 @@ type stats struct {
 	skippedDepth     int
 	skippedHost      int
 	skippedDenyPath  int
+	skippedAllowPath int
 	skippedRobots    int
 	skippedVisited   int
 	skippedVariants  int
@@ -61,6 +63,7 @@ func Run(ctx context.Context, cfg config.Config) error {
 
 	st := stats{}
 	filterOpts := urlfilter.Options{
+		AllowPathPrefixes:     cfg.AllowPathPrefixes,
 		DenyPathPrefixes:      cfg.DenyPathPrefixes,
 		DropTrackingQuery:     cfg.DropTrackingQuery,
 		TrackingParamPrefixes: cfg.TrackingParamPrefixes,
@@ -70,6 +73,11 @@ func Run(ctx context.Context, cfg config.Config) error {
 	cleanerOpts.DropTags = cfg.CleanerDropTags
 	cleanerOpts.DropHints = cfg.CleanerDropHints
 	cleanerOpts.DropSelectors = cfg.CleanerDropSelectors
+
+	var imgCache *imgcache.Cache
+	if cfg.SaveImages {
+		imgCache = imgcache.New(cfg.OutDir, cfg.RenderTimeout)
+	}
 
 	var robotsChecker *robots.Checker
 	if cfg.RespectRobots {
@@ -102,8 +110,11 @@ func Run(ctx context.Context, cfg config.Config) error {
 		}
 		filtered := urlfilter.Apply(norm, filterOpts)
 		if !filtered.Kept {
-			if filtered.SkipReason == "denied_path" {
+			switch filtered.SkipReason {
+			case "denied_path":
 				st.skippedDenyPath++
+			case "not_in_allowed_path":
+				st.skippedAllowPath++
 			}
 			log.Printf("[skip_start] url=%s reason=%s", norm.String(), filtered.SkipReason)
 			continue
@@ -123,6 +134,10 @@ func Run(ctx context.Context, cfg config.Config) error {
 	}
 	if frontier.Len() == 0 {
 		return errors.New("nothing to crawl after start URL normalization")
+	}
+
+	if len(cfg.AllowPathPrefixes) > 0 {
+		log.Printf("[info] path constraint active: only crawling paths with prefix(es) %v", cfg.AllowPathPrefixes)
 	}
 
 	pagesByURL := make(map[string]report.Page)
@@ -173,7 +188,6 @@ func Run(ctx context.Context, cfg config.Config) error {
 		}
 
 		if inFlight == 0 {
-			// No tasks are running and nothing new can be dispatched.
 			break
 		}
 
@@ -211,8 +225,11 @@ func Run(ctx context.Context, cfg config.Config) error {
 		}
 		filteredFinal := urlfilter.Apply(finalURL, filterOpts)
 		if !filteredFinal.Kept {
-			if filteredFinal.SkipReason == "denied_path" {
+			switch filteredFinal.SkipReason {
+			case "denied_path":
 				st.skippedDenyPath++
+			case "not_in_allowed_path":
+				st.skippedAllowPath++
 			}
 			log.Printf("[skip_filtered] url=%s reason=%s", finalURL.String(), filteredFinal.SkipReason)
 			continue
@@ -239,12 +256,22 @@ func Run(ctx context.Context, cfg config.Config) error {
 		st.skippedDenyPath += rewritten.SkippedDeniedPath
 		st.filteredTracking += rewritten.FilteredTracking
 
-		mdBody, err := convert.HTMLToMarkdownWithOptions(rewritten.HTML, cleanerOpts)
+		htmlBody := rewritten.HTML
+
+		// Download images and rewrite to local relative paths
+		if imgCache != nil {
+			htmlBody = imgCache.RewriteHTMLImages(ctx, htmlBody, finalURL, rewritten.SourcePath)
+		}
+
+		mdBody, err := convert.HTMLToMarkdownWithOptions(htmlBody, cleanerOpts)
 		if err != nil {
 			st.writeErrors++
 			log.Printf("[convert_error] url=%s err=%v", finalURL.String(), err)
 			continue
 		}
+
+		// Append navigation footer (back link + sitemap)
+		mdBody = appendNavFooter(mdBody, rewritten.SourcePath, cfg.OutDir)
 
 		outPath := rewritten.SourcePath
 		doc := writeout.Document{
@@ -380,6 +407,7 @@ func Run(ctx context.Context, cfg config.Config) error {
 					"depth":                 st.skippedDepth,
 					"host":                  st.skippedHost,
 					"denied_path":           st.skippedDenyPath,
+					"not_in_allowed_path":   st.skippedAllowPath,
 					"robots_txt":            st.skippedRobots,
 					"visited":               st.skippedVisited,
 					"max_variants_per_path": st.skippedVariants,
@@ -415,8 +443,8 @@ func Run(ctx context.Context, cfg config.Config) error {
 		}
 	}
 
-	log.Printf("[summary] rendered=%d saved=%d skipped_exists=%d skipped_depth=%d skipped_host=%d skipped_deny_path=%d skipped_robots=%d skipped_visited=%d skipped_variants=%d filtered_tracking=%d render_errors=%d write_errors=%d normalize_errors=%d rewrite_errors=%d report_errors=%d robots_errors=%d pages=%d edges=%d",
-		st.rendered, st.saved, st.skippedExists, st.skippedDepth, st.skippedHost, st.skippedDenyPath, st.skippedRobots, st.skippedVisited, st.skippedVariants, st.filteredTracking, st.renderErrors, st.writeErrors, st.normalizeErrors, st.rewriteErrors, st.reportErrors, st.robotsErrors, len(pages), len(edges))
+	log.Printf("[summary] rendered=%d saved=%d skipped_exists=%d skipped_depth=%d skipped_host=%d skipped_deny_path=%d skipped_allow_path=%d skipped_robots=%d skipped_visited=%d skipped_variants=%d filtered_tracking=%d render_errors=%d write_errors=%d normalize_errors=%d rewrite_errors=%d report_errors=%d robots_errors=%d pages=%d edges=%d",
+		st.rendered, st.saved, st.skippedExists, st.skippedDepth, st.skippedHost, st.skippedDenyPath, st.skippedAllowPath, st.skippedRobots, st.skippedVisited, st.skippedVariants, st.filteredTracking, st.renderErrors, st.writeErrors, st.normalizeErrors, st.rewriteErrors, st.reportErrors, st.robotsErrors, len(pages), len(edges))
 
 	if st.saved == 0 && st.renderErrors > 0 {
 		if st.serviceDown > 0 {
@@ -439,6 +467,31 @@ func Run(ctx context.Context, cfg config.Config) error {
 		)
 	}
 	return nil
+}
+
+// appendNavFooter adds a navigation section at the bottom of each markdown page:
+// a link up to the parent index and a link to the sitemap.
+func appendNavFooter(body, outPath, outDir string) string {
+	sitemapAbs := filepath.Join(outDir, "sitemap.md")
+	relSitemap, err := filepath.Rel(filepath.Dir(outPath), sitemapAbs)
+	if err != nil || relSitemap == "" {
+		relSitemap = "sitemap.md"
+	}
+	relSitemap = filepath.ToSlash(relSitemap)
+
+	// Determine if this file is directly inside outDir (root level)
+	relFromRoot, _ := filepath.Rel(outDir, outPath)
+	depth := strings.Count(filepath.ToSlash(relFromRoot), "/")
+
+	nav := "\n\n---\n"
+	if depth > 1 {
+		// Has a parent directory with its own index.md
+		nav += fmt.Sprintf("*[← Up](../index.md) · [Sitemap](%s)*\n", relSitemap)
+	} else {
+		nav += fmt.Sprintf("*[Sitemap](%s)*\n", relSitemap)
+	}
+
+	return strings.TrimRight(body, "\n") + nav
 }
 
 func renderWorker(

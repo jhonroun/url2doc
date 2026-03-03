@@ -8,6 +8,7 @@ import (
 )
 
 type Options struct {
+	AllowPathPrefixes     []string
 	DenyPathPrefixes      []string
 	DropTrackingQuery     bool
 	TrackingParamPrefixes []string
@@ -48,6 +49,14 @@ func Apply(in *url.URL, opts Options) Result {
 		current = next
 		if removed {
 			changed = true
+		}
+	}
+
+	if !allowedByPath(current.Path, opts.AllowPathPrefixes) {
+		return Result{
+			Kept:       false,
+			Changed:    changed,
+			SkipReason: "not_in_allowed_path",
 		}
 	}
 
@@ -94,6 +103,28 @@ func dropTrackingQuery(in *url.URL, prefixes []string) (*url.URL, bool) {
 		return cloned, true
 	}
 	return norm, true
+}
+
+// allowedByPath returns true when AllowPathPrefixes is empty (no restriction)
+// or when the path starts with at least one of the allowed prefixes.
+func allowedByPath(urlPath string, rawPrefixes []string) bool {
+	if len(rawPrefixes) == 0 {
+		return true
+	}
+	urlPath = strings.TrimSpace(strings.ToLower(urlPath))
+	if urlPath == "" {
+		urlPath = "/"
+	}
+	for _, p := range rawPrefixes {
+		p = normalizePathPrefix(p)
+		if p == "" || p == "/" {
+			return true
+		}
+		if urlPath == p || strings.HasPrefix(urlPath, p+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 func deniedByPath(path string, rawPrefixes []string) bool {

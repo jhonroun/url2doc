@@ -1,100 +1,372 @@
 # url2doc
 
-`url2doc` - CLI-утилита на Go для обхода документации (same-host), рендера HTML через Python render service и сохранения контента в Markdown с локальной перелинковкой.
+CLI-утилита на Go для автоматического сохранения документации с веб-сайтов в Markdown.
 
-## Что делает
+Обходит сайт в ширину (BFS), рендерит JavaScript-страницы через браузерный backend (camoufox/playwright), конвертирует HTML в Markdown с правильной разметкой заголовков, ссылок и изображений.
 
-- обходит сайт в ширину (BFS), начиная с одного или нескольких URL;
-- рендерит страницы через `POST /render` (FastAPI service в `python/render_service`);
-- конвертирует HTML в Markdown;
-- переписывает внутренние ссылки в относительные пути к локальным `.md`;
-- пишет артефакты: `sitemap.md`, `graph.json`, `run-report.json`, `run-report.md`.
+---
+
+## Содержание
+
+- [Быстрый старт](#быстрый-старт)
+- [Установка](#установка)
+- [Использование](#использование)
+- [Флаги CLI](#флаги-cli)
+- [Артефакты вывода](#артефакты-вывода)
+- [Архитектура](#архитектура)
+- [Render Service (Python)](#render-service-python)
+- [Разработка](#разработка)
+
+---
 
 ## Быстрый старт
 
-1. Подготовить Python окружение render service (первый запуск):
-
 ```powershell
+# 1. Установить зависимости render service (однократно)
 make setup
-```
 
-2. Собрать бинарник в `bin`:
-
-```powershell
+# 2. Собрать бинарник
 make build
+
+# 3. Сохранить документацию
+./bin/url2doc https://docs.example.com
 ```
 
-3. Запустить краулер:
+Результат сохраняется в директорию `docs.example.com/` (по умолчанию — hostname стартового URL).
+
+---
+
+## Установка
+
+### Требования
+
+| Компонент | Минимальная версия |
+|-----------|-------------------|
+| Go | 1.22+ |
+| Python | 3.9+ |
+| PowerShell | 5.1+ (только Windows, для bootstrap) |
+
+### Сборка из исходников
 
 ```powershell
-./bin/url2doc https://example.com
+# Клонировать репозиторий
+git clone <repo_url>
+cd url2doc
+
+# Установить зависимости Python render service
+make setup
+
+# Собрать бинарник
+make build
+# → bin/url2doc.exe (Windows) / bin/url2doc (Linux/macOS)
 ```
 
-Ожидаемое поведение по умолчанию:
-
-- `--max-depth=50`;
-- выходной каталог: `example.com` (для одного стартового URL);
-- локальный render service на `127.0.0.1:8000` поднимается автоматически, если не запущен;
-- для нескольких `--start` без `--out` используется `./vault`.
-
-## CLI
-
-Показать help:
+### Проверка версии
 
 ```powershell
-url2doc --help
+./bin/url2doc --version
+# url2doc v1.0.0
 ```
 
-Показать версию:
+---
+
+## Использование
+
+### Базовые примеры
 
 ```powershell
-url2doc --version
-# или
-url2doc -v
+# Сохранить всю документацию сайта
+url2doc https://docs.example.com
+
+# Ограничить глубину и количество страниц
+url2doc --max-pages 200 --max-depth 5 https://docs.example.com
+
+# Указать выходной каталог
+url2doc --out ./vault https://docs.example.com
+
+# Несколько стартовых URL
+url2doc --start https://docs.example.com --start https://api.example.com --out ./docs
+
+# Сохранить конкретный раздел (автоматически ограничивает обход этой веткой)
+url2doc https://docs.example.com/guides/getting-started
+
+# Исключить отдельные пути
+url2doc --deny-path-prefix /blog --deny-path-prefix /changelog https://docs.example.com
+
+# Перезаписать существующие файлы
+url2doc --overwrite https://docs.example.com
 ```
 
-Примеры:
+### Поведение по умолчанию
+
+- Стартовый URL обходится с учётом пути: `https://example.com/docs/api` → только `/docs/api/...`
+- Изображения скачиваются и встраиваются как локальные относительные пути (`_assets/`)
+- Все `.md` файлы содержат навигационный футер с ссылкой на sitemap
+- Учитываются правила `robots.txt`
+- Render service поднимается автоматически при первом запуске
+
+---
+
+## Флаги CLI
+
+### Основные
+
+| Флаг | По умолчанию | Описание |
+|------|-------------|----------|
+| `<url>` / `--start` | — | Стартовый URL. `--start` повторяем |
+| `--out` | `<hostname>` | Выходной каталог |
+| `--max-pages` | `2000` | Максимум сохранённых страниц |
+| `--max-depth`, `--depth` | `50` | Максимальная глубина обхода (`-1` = без лимита) |
+| `--overwrite` | `false` | Перезаписывать существующие `.md` файлы |
+| `--concurrency` | `2` | Число параллельных workers |
+| `--allow-path-prefix` | авто из URL | Обходить только пути с этим префиксом. Повторяем |
+| `--deny-path-prefix` | — | Пропускать пути с этим префиксом. Повторяем |
+| `--save-images` | `true` | Скачивать изображения и встраивать локально |
+
+### Фильтрация контента
+
+| Флаг | Описание |
+|------|----------|
+| `--cleaner-drop-tag` | HTML-тег для удаления при очистке. Повторяем |
+| `--cleaner-drop-hint` | Подстрока class/id/role для удаления. Повторяем |
+| `--cleaner-drop-selector` | CSS-селектор для удаления. Повторяем |
+
+### Расширенные (render, robots, tracking)
 
 ```powershell
+url2doc --help-advanced
+```
+
+| Флаг | По умолчанию | Описание |
+|------|-------------|----------|
+| `--render-url` | `http://127.0.0.1:8000/render` | Endpoint render service |
+| `--auto-render-service` | `true` | Автостарт локального render service |
+| `--render-timeout` | `60s` | Таймаут запроса к render service |
+| `--render-retry-max` | `2` | Число повторов при timeout/5xx |
+| `--render-wait-ms` | `3000` | Ожидание после загрузки страницы (мс) |
+| `--respect-robots` | `true` | Соблюдать `robots.txt` |
+| `--robots-user-agent` | `url2doc-bot` | User-Agent для проверок `robots.txt` |
+| `--write-run-report` | `true` | Записывать `run-report.json` / `.md` |
+| `--drop-tracking-query` | `true` | Удалять tracking query-параметры |
+| `--tracking-param-prefix` | utm_, fbclid, ... | Дополнительные tracking-префиксы. Повторяем |
+| `--max-variants-per-path` | `30` | Лимит query-вариантов на один path |
+| `--cleaner-use-default-rules` | `true` | Применять дефолтные HTML-правила очистки |
+
+---
+
+## Артефакты вывода
+
+После завершения обхода в выходном каталоге (`--out`) создаётся:
+
+```
+<out-dir>/
+├── <path/to/page>.md       # Страницы в структуре по URL-путям
+├── _assets/                # Скачанные изображения
+│   ├── abc123def456.png
+│   └── ...
+├── sitemap.md              # Список всех сохранённых страниц
+├── graph.json              # Граф ссылок (fromURL → toURL)
+├── run-report.json         # Детальный отчёт прогона (JSON)
+└── run-report.md           # Краткий отчёт прогона (Markdown)
+```
+
+### Структура `.md` файла
+
+Каждый файл содержит:
+- YAML frontmatter с метаданными (`source_url`, `final_url`, `title`, `fetched_at`)
+- Тело страницы в Markdown (заголовки, текст, ссылки, изображения)
+- Навигационный футер со ссылкой на `sitemap.md` (и `← Up` для вложенных страниц)
+
+---
+
+## Архитектура
+
+```
+cmd/url2doc/main.go
+  └── config.Parse()           -- разбор CLI флагов
+  └── renderservice.EnsureLocal()  -- автостарт Python render service
+  └── app.Run()                -- BFS-обход
+
+app.Run():
+  ├── urlfilter                -- фильтрация URL (allow/deny path, tracking)
+  ├── robots.Checker           -- проверки robots.txt
+  ├── Worker pool (goroutines) -- параллельный рендер
+  │     └── renderclient       -- POST /render → Python FastAPI
+  ├── convert.CleanHTMLWithOptions  -- очистка HTML (nav/sidebar/...)
+  ├── imgcache.RewriteHTMLImages    -- скачивание и встраивание изображений
+  ├── convert.HTMLToMarkdownWithOptions  -- HTML → Markdown
+  ├── rewrite.RewriteHTMLLinks      -- внутренние ссылки → .md пути
+  ├── writeout.WriteMarkdown         -- запись файла с frontmatter
+  └── report.Write*                  -- sitemap, graph, run-report
+```
+
+### Ключевые пакеты
+
+| Пакет | Файл | Назначение |
+|-------|------|-----------|
+| `internal/app` | [app.go](internal/app/app.go) | BFS-оркестрация |
+| `internal/config` | [config.go](internal/config/config.go) | CLI флаги |
+| `internal/renderservice` | [manager.go](internal/renderservice/manager.go) | Автостарт Python uvicorn |
+| `internal/renderclient` | [client.go](internal/renderclient/client.go) | HTTP-клиент render service |
+| `internal/crawl` | [frontier.go](internal/crawl/frontier.go) | BFS-очередь |
+| `internal/urlfilter` | [urlfilter.go](internal/urlfilter/urlfilter.go) | Фильтрация URL |
+| `internal/normalize` | [normalize.go](internal/normalize/normalize.go) | Нормализация URL |
+| `internal/convert` | [convert.go](internal/convert/convert.go), [clean.go](internal/convert/clean.go) | HTML → Markdown, очистка |
+| `internal/rewrite` | [rewrite.go](internal/rewrite/rewrite.go) | Переписывание ссылок |
+| `internal/imgcache` | [imgcache.go](internal/imgcache/imgcache.go) | Скачивание изображений |
+| `internal/mapurl` | [mapurl.go](internal/mapurl/mapurl.go) | URL → путь к файлу |
+| `internal/report` | [report.go](internal/report/report.go) | Sitemap, graph, run-report |
+| `internal/robots` | [robots.go](internal/robots/robots.go) | Кэш robots.txt |
+| `internal/version` | [version.go](internal/version/version.go) | Версия бинарника |
+
+---
+
+## Render Service (Python)
+
+Браузерный бэкенд для рендера JavaScript-страниц. Расположен в `python/render_service/`.
+
+### Запуск
+
+```powershell
+# Автоматически (из url2doc при --auto-render-service=true)
 url2doc https://example.com
-url2doc https://example.com --max-pages 500 --max-depth 5
-url2doc --start https://example.com/docs --start https://example.com/api --out ./vault
+
+# Вручную
+make run-render
+# или
+powershell -ExecutionPolicy Bypass -File scripts/run_render.ps1
 ```
 
-## Основные флаги
+### Конфигурация (env vars)
 
-- `--start` (repeatable) - стартовые URL;
-- позиционный `<start_url>` - альтернативный короткий формат старта;
-- `--out` - выходной каталог;
-- `--render-url` - endpoint render service (default: `http://127.0.0.1:8000/render`);
-- `--auto-render-service` - автостарт локального render service (default: `true`);
-- `--concurrency` - число параллельных workers;
-- `--max-pages` - лимит сохраненных страниц;
-- `--max-depth` - глубина обхода (`-1` = без лимита);
-- `--max-variants-per-path` - лимит query-вариантов на путь;
-- `--deny-path-prefix` (repeatable) - фильтрация path;
-- `--drop-tracking-query`, `--tracking-param-prefix` (repeatable) - фильтрация tracking query;
-- `--respect-robots`, `--robots-user-agent` - учет `robots.txt`;
-- `--write-run-report` - запись run report артефактов.
+| Переменная | По умолчанию | Описание |
+|-----------|-------------|----------|
+| `URL2DOC_RENDER_BACKEND` | `auto` | Backend: `auto`, `camoufox`, `playwright`, `httpx` |
+| `URL2DOC_RENDER_TIMEOUT_MS` | 80% от `--render-timeout` | Таймаут рендера в мс |
+| `URL2DOC_RENDER_CONCURRENCY` | `2` | Параллельных рендеров |
+| `URL2DOC_BROWSER_HEADLESS` | `true` | Запускать браузер без GUI |
+| `URL2DOC_CAMOUFOX_EXECUTABLE_PATH` | — | Путь к camoufox executable |
 
-Полный список всегда доступен через `url2doc --help`.
+### Цепочка fallback
 
-Примечание:
+```
+camoufox (singleton) → playwright (singleton) → httpx
+```
 
-- если `--render-url` указывает не на localhost, автостарт не выполняется;
-- ручной запуск по-прежнему доступен: `make run-render`.
+Браузер запускается **один раз** при старте сервиса (FastAPI lifespan) и переиспользуется для всех запросов.
 
-## Проверки качества
+### API
+
+**POST /render**
+
+```json
+{
+  "url": "https://example.com/page",
+  "wait_ms": 3000,
+  "scroll": false
+}
+```
+
+Ответ:
+```json
+{
+  "request_url": "https://example.com/page",
+  "final_url": "https://example.com/page",
+  "status": 200,
+  "content_type": "text/html; charset=utf-8",
+  "title": "Page Title",
+  "html": "..."
+}
+```
+
+**GET /health** — статус сервиса и активный backend.
+
+### Bootstrap (первая настройка)
+
+```powershell
+# Windows (устанавливает Python venv, зависимости, camoufox, Firefox browser)
+make setup
+
+# Linux/macOS
+python3 -m venv python/.venv
+python/.venv/bin/pip install -r python/render_service/requirements.txt
+python/.venv/bin/python -m playwright install firefox
+```
+
+---
+
+## Разработка
+
+### Make-цели
+
+```powershell
+make build              # Собрать бинарник в bin/url2doc(.exe)
+make test               # go test ./...
+make vet                # go vet ./...
+make fmt                # go fmt ./...
+make setup              # Bootstrap Python render service (Windows)
+make run-render         # Запустить render service вручную
+make smoke-render-camoufox  # Smoke-тест render service
+```
+
+### Проверки перед коммитом
 
 ```powershell
 go fmt ./...
-go test ./...
 go vet ./...
+go test ./...
 python -m py_compile python/render_service/app.py
 ```
 
-## Smoke для camoufox backend
+### Версионирование
+
+Версия инжектируется при сборке через ldflags из git tag:
 
 ```powershell
-make smoke-render-camoufox
+make build
+./bin/url2doc --version
+# url2doc v1.2.0
+```
+
+Для релиза:
+
+```bash
+git tag v1.2.0
+git push --tags
+make build
+```
+
+### Структура проекта
+
+```
+url2doc/
+├── cmd/url2doc/main.go          # Точка входа
+├── internal/
+│   ├── app/                     # BFS-оркестрация
+│   ├── config/                  # CLI флаги
+│   ├── convert/                 # HTML → Markdown, очистка
+│   ├── crawl/                   # BFS-очередь (frontier)
+│   ├── extract/                 # Извлечение ссылок из HTML
+│   ├── imgcache/                # Скачивание и кэш изображений
+│   ├── mapurl/                  # URL → путь к файлу
+│   ├── normalize/               # Нормализация URL
+│   ├── renderclient/            # HTTP-клиент для render service
+│   ├── renderservice/           # Автостарт Python uvicorn
+│   ├── report/                  # Генерация отчётов
+│   ├── rewrite/                 # Переписывание ссылок
+│   ├── robots/                  # robots.txt
+│   ├── urlfilter/               # Фильтрация URL
+│   ├── version/                 # Версия
+│   └── writeout/                # Запись .md файлов
+├── python/
+│   └── render_service/
+│       ├── app.py               # FastAPI render service
+│       └── requirements.txt     # Python зависимости
+├── scripts/
+│   ├── bootstrap_render.ps1     # Bootstrap на Windows
+│   ├── run_render.ps1           # Ручной запуск render service
+│   └── smoke_render_camoufox.ps1
+├── Makefile
+├── go.mod
+└── README.md
 ```

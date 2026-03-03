@@ -203,10 +203,19 @@ func ensureVenv(ctx context.Context, root string) error {
 	if runtime.GOOS == "windows" {
 		bootstrap := filepath.Join(root, "scripts", "bootstrap_render.ps1")
 		if err := runCommand(ctx, root, "powershell", "-ExecutionPolicy", "Bypass", "-File", bootstrap); err != nil {
-			return fmt.Errorf("bootstrap render service: %w", err)
+			return fmt.Errorf(
+				"render service bootstrap failed: %w\n"+
+					"  Script: %s\n"+
+					"  Tip: run `make setup` from the project root, or run the script manually in PowerShell.",
+				err, bootstrap,
+			)
 		}
 		if !fileExists(venvPy) {
-			return fmt.Errorf("bootstrap completed but python executable not found: %s", venvPy)
+			return fmt.Errorf(
+				"bootstrap completed but Python executable not found at: %s\n"+
+					"  The bootstrap script may have failed silently. Check its output or run `make setup` manually.",
+				venvPy,
+			)
 		}
 		return nil
 	}
@@ -240,7 +249,11 @@ func resolvePython() (string, error) {
 			return path, nil
 		}
 	}
-	return "", errors.New("python3/python is not available in PATH")
+	return "", errors.New(
+		"python3 (or python) is not available in PATH\n" +
+			"  Install Python 3.9+ from https://python.org/downloads and ensure it is in PATH,\n" +
+			"  then re-run url2doc or run `make setup` to set up the render service.",
+	)
 }
 
 func venvPythonPath(root string) string {
@@ -263,7 +276,11 @@ func runCommand(ctx context.Context, workdir, name string, args ...string) error
 func startLocalService(root string, info endpointInfo, requestTimeout time.Duration) (*exec.Cmd, chan error, error) {
 	venvPy := venvPythonPath(root)
 	if !fileExists(venvPy) {
-		return nil, nil, fmt.Errorf("venv python not found: %s", venvPy)
+		return nil, nil, fmt.Errorf(
+			"render service virtual environment is not set up (expected: %s)\n"+
+				"  Run `make setup` (Windows) or run the bootstrap manually to install Python dependencies.",
+			venvPy,
+		)
 	}
 
 	outLogPath := filepath.Join(root, ".url2doc-render.out.log")

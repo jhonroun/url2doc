@@ -30,8 +30,6 @@ var DefaultDropHints = []string{
 	"menu",
 	"navbar",
 	"nav",
-	"footer",
-	"header",
 }
 
 type Options struct {
