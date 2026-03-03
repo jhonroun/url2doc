@@ -13,3 +13,6 @@ dist/
 bin/
 /url2doc
 /url2doc.exe
+debug_out/
+cmd/debug_pipeline/
+nul

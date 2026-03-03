@@ -124,6 +124,40 @@ func TestCleanHTMLWithSelectorRules(t *testing.T) {
 	}
 }
 
+// TestCleanHTMLHintTokenMatching verifies that hint matching uses token-level
+// (not substring) comparison so that, e.g., "nav" does not match the body
+// class "navigation-with-keyboard" and wipe out the entire page body, while
+// still correctly removing "top-nav" sidebars and TOC sections.
+func TestCleanHTMLHintTokenMatching(t *testing.T) {
+	raw := `
+<html><body class="navigation-with-keyboard">
+  <h2 class="anchor anchorwithstickynavbar_x">Content heading</h2>
+  <div class="top-nav">Side nav</div>
+  <div class="theme-doc-toc-mobile">TOC mobile</div>
+  <main><p>Main content</p></main>
+</body></html>`
+
+	clean, err := CleanHTML(raw)
+	if err != nil {
+		t.Fatalf("CleanHTML() error = %v", err)
+	}
+	if !strings.Contains(clean, "Content heading") {
+		t.Errorf("body class 'navigation-with-keyboard' must not trigger 'nav' hint removal: %q", clean)
+	}
+	if !strings.Contains(clean, "Content heading") {
+		t.Errorf("class 'anchorwithstickynavbar_x' must not match 'navbar' hint: %q", clean)
+	}
+	if !strings.Contains(clean, "Main content") {
+		t.Errorf("main content must survive cleaning: %q", clean)
+	}
+	if strings.Contains(clean, "Side nav") {
+		t.Errorf("class 'top-nav' should be removed by 'nav' hint: %q", clean)
+	}
+	if strings.Contains(clean, "TOC mobile") {
+		t.Errorf("class 'theme-doc-toc-mobile' should be removed by 'toc' hint: %q", clean)
+	}
+}
+
 func TestCleanHTMLWithInvalidSelector(t *testing.T) {
 	raw := `<html><body><div>Body</div></body></html>`
 	_, err := CleanHTMLWithOptions(raw, Options{

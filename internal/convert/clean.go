@@ -136,10 +136,12 @@ func shouldDropNode(n *html.Node, rules cleanerRules) bool {
 	}
 
 	if len(rules.blockedHints) > 0 {
-		// Common docs layout noise (sidebar, toc, breadcrumbs, global nav).
-		classID := strings.ToLower(attr(n, "class") + " " + attr(n, "id") + " " + attr(n, "role"))
+		// Match hints against individual tokens from class/id/role attributes.
+		// Tokens are split by spaces, hyphens, and underscores so that, e.g.,
+		// the hint "nav" does not match "navigation-with-keyboard" or
+		// "anchorwithstickynavbar", but does match "top-nav" or "nav-sidebar".
 		for _, hint := range rules.blockedHints {
-			if strings.Contains(classID, hint) {
+			if hintMatchesAttr(n, hint) {
 				return true
 			}
 		}
@@ -149,6 +151,32 @@ func shouldDropNode(n *html.Node, rules cleanerRules) bool {
 		return true
 	}
 
+	return false
+}
+
+// hintMatchesAttr returns true when the hint exactly equals any token found in
+// the element's class, id, or role attributes.  Tokens are the parts produced
+// by splitting each attribute value on spaces, hyphens, and underscores.
+// This prevents, e.g., hint "nav" from matching class "navigation-with-keyboard"
+// while still matching class "top-nav" or id "nav-sidebar".
+func hintMatchesAttr(n *html.Node, hint string) bool {
+	for _, key := range []string{"class", "id", "role"} {
+		val := strings.ToLower(attr(n, key))
+		if val == "" {
+			continue
+		}
+		// Split by space first (class can have multiple values).
+		for _, part := range strings.Fields(val) {
+			// Then split each token by hyphens and underscores.
+			for _, tok := range strings.FieldsFunc(part, func(r rune) bool {
+				return r == '-' || r == '_'
+			}) {
+				if tok == hint {
+					return true
+				}
+			}
+		}
+	}
 	return false
 }
 

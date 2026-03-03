@@ -1,11 +1,18 @@
 # Changelog
 
+## v1.0.1 (2026-03-03)
+
+### Исправления
+
+- HTML-cleaner: сопоставление hint-правил (`--cleaner-drop-hint`, `DefaultDropHints`) изменено с подстроки на токен — предотвращены ложные срабатывания, уничтожавшие весь контент страницы. Например, hint `"nav"` больше не удаляет элементы с `class="navigation-with-keyboard"` или `class="anchorwithstickynavbar_x"`, но по-прежнему правильно удаляет `class="top-nav"`.
+- Python render service: `wait_until` возвращён к `domcontentloaded` — значение `"load"` вызывало таймауты на сайтах с CDN-ресурсами (Docusaurus, tbank.ru), где страница никогда не завершает загрузку внешних ресурсов; контент SSR-сайтов доступен сразу после `domcontentloaded`.
+- Добавлен regression-тест `TestCleanHTMLHintTokenMatching` для проверки корректности токен-матчинга.
+
 ## v1.0.0 (2026-03-03)
 
 ### Исправления
 
 - Python render service: браузер (camoufox/playwright) запускается один раз через FastAPI lifespan singleton — устранены таймауты 504 из-за перезапуска браузера на каждый запрос (~3-8с).
-- `wait_until` изменён с `domcontentloaded` на `load` — JavaScript-страницы (SPA) теперь полностью рендерятся перед захватом HTML.
 - Таймаут Python render service теперь принимает 80% от Go-флага `--render-timeout`, устраняя рассинхронизацию с Python-хардкодом.
 - Дефолтный `--render-timeout` увеличен с 30s до 60s.
 - Дефолтный `--render-wait-ms` увеличен с 1500 до 3000.

@@ -327,7 +327,7 @@ async def _render_playwright(
     try:
         context = await browser.new_context()
         page = await context.new_page()
-        response = await page.goto(req.url, wait_until="load", timeout=timeout_ms)
+        response = await page.goto(req.url, wait_until="domcontentloaded", timeout=timeout_ms)
         if req.scroll:
             await _scroll_page(page)
         if req.wait_ms > 0:
@@ -368,7 +368,7 @@ async def _render_camoufox(
     try:
         page = await browser.new_page()
         try:
-            response = await page.goto(req.url, wait_until="load", timeout=timeout_ms)
+            response = await page.goto(req.url, wait_until="domcontentloaded", timeout=timeout_ms)
             if req.scroll:
                 await _scroll_page(page)
             if req.wait_ms > 0:
