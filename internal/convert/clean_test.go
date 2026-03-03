@@ -169,3 +169,39 @@ func TestCleanHTMLWithInvalidSelector(t *testing.T) {
 		t.Fatal("expected error for invalid selector")
 	}
 }
+
+func TestHTMLToMarkdownRendersTable(t *testing.T) {
+	raw := `<html><body>
+<table>
+  <thead><tr><th>Name</th><th>Value</th></tr></thead>
+  <tbody>
+    <tr><td>foo</td><td>bar</td></tr>
+    <tr><td>baz</td><td>qux</td></tr>
+  </tbody>
+</table>
+</body></html>`
+
+	md, err := HTMLToMarkdown(raw)
+	if err != nil {
+		t.Fatalf("HTMLToMarkdown() error = %v", err)
+	}
+	// GFM table plugin must produce pipe-separated rows, not flat text.
+	if !strings.Contains(md, "|") {
+		t.Fatalf("markdown should contain pipe characters for GFM table: %q", md)
+	}
+	if !strings.Contains(md, "foo") || !strings.Contains(md, "bar") {
+		t.Fatalf("table cell content missing from markdown: %q", md)
+	}
+}
+
+func TestHTMLToMarkdownCollapsesExcessiveBlankLines(t *testing.T) {
+	// Multiple adjacent block elements should not produce 3+ blank lines.
+	raw := `<html><body><p>A</p><p>B</p><p>C</p></body></html>`
+	out, err := HTMLToMarkdown(raw)
+	if err != nil {
+		t.Fatalf("HTMLToMarkdown() error = %v", err)
+	}
+	if strings.Contains(out, "\n\n\n") {
+		t.Fatalf("output should not have 3+ consecutive newlines: %q", out)
+	}
+}

@@ -61,6 +61,7 @@ type RunStats struct {
 }
 
 type Artifacts struct {
+	FirstPagePath   string `json:"first_page_path,omitempty"`
 	SitemapPath     string `json:"sitemap_path"`
 	GraphPath       string `json:"graph_path"`
 	RunReportPath   string `json:"run_report_path"`
@@ -163,17 +164,18 @@ func WriteRunReportMarkdown(outDir string, run RunReport) error {
 	writeMapSection(&b, run.Stats.Filtered)
 
 	b.WriteString("\n## Artifacts\n\n")
+	if run.Artifacts.FirstPagePath != "" {
+		b.WriteString(fmt.Sprintf("- Start reading: [%s](%s)\n",
+			run.Artifacts.FirstPagePath, run.Artifacts.FirstPagePath))
+	}
 	if run.Artifacts.SitemapPath != "" {
-		b.WriteString(fmt.Sprintf("- Sitemap: `%s`\n", run.Artifacts.SitemapPath))
+		b.WriteString("- Sitemap: [sitemap.md](sitemap.md)\n")
 	}
 	if run.Artifacts.GraphPath != "" {
-		b.WriteString(fmt.Sprintf("- Graph: `%s`\n", run.Artifacts.GraphPath))
+		b.WriteString("- Graph: [graph.json](graph.json)\n")
 	}
 	if run.Artifacts.RunReportPath != "" {
-		b.WriteString(fmt.Sprintf("- Run report JSON: `%s`\n", run.Artifacts.RunReportPath))
-	}
-	if run.Artifacts.RunReportMDPath != "" {
-		b.WriteString(fmt.Sprintf("- Run report Markdown: `%s`\n", run.Artifacts.RunReportMDPath))
+		b.WriteString("- Run report JSON: [run-report.json](run-report.json)\n")
 	}
 
 	data := []byte(b.String())

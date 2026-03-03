@@ -427,6 +427,7 @@ func Run(ctx context.Context, cfg config.Config) error {
 			Pages: len(pages),
 			Edges: len(edges),
 			Artifacts: report.Artifacts{
+				FirstPagePath:   firstPagePath(pages),
 				SitemapPath:     filepath.ToSlash(filepath.Join(cfg.OutDir, "sitemap.md")),
 				GraphPath:       filepath.ToSlash(filepath.Join(cfg.OutDir, "graph.json")),
 				RunReportPath:   filepath.ToSlash(filepath.Join(cfg.OutDir, "run-report.json")),
@@ -442,6 +443,10 @@ func Run(ctx context.Context, cfg config.Config) error {
 			log.Printf("[report_error] run-report-md err=%v", err)
 		}
 	}
+
+	// Post-crawl: add "← Up" nav links where the parent exists, and strip
+	// any internal .md links whose target page was not actually saved.
+	postProcessPages(cfg.OutDir, pages)
 
 	log.Printf("[summary] rendered=%d saved=%d skipped_exists=%d skipped_depth=%d skipped_host=%d skipped_deny_path=%d skipped_allow_path=%d skipped_robots=%d skipped_visited=%d skipped_variants=%d filtered_tracking=%d render_errors=%d write_errors=%d normalize_errors=%d rewrite_errors=%d report_errors=%d robots_errors=%d pages=%d edges=%d",
 		st.rendered, st.saved, st.skippedExists, st.skippedDepth, st.skippedHost, st.skippedDenyPath, st.skippedAllowPath, st.skippedRobots, st.skippedVisited, st.skippedVariants, st.filteredTracking, st.renderErrors, st.writeErrors, st.normalizeErrors, st.rewriteErrors, st.reportErrors, st.robotsErrors, len(pages), len(edges))
@@ -469,8 +474,9 @@ func Run(ctx context.Context, cfg config.Config) error {
 	return nil
 }
 
-// appendNavFooter adds a navigation section at the bottom of each markdown page:
-// a link up to the parent index and a link to the sitemap.
+// appendNavFooter adds a sitemap link at the bottom of each markdown page.
+// "← Up" links are added in a post-crawl pass (postProcessPages / addUpLink)
+// after we know which parent pages were actually saved.
 func appendNavFooter(body, outPath, outDir string) string {
 	sitemapAbs := filepath.Join(outDir, "sitemap.md")
 	relSitemap, err := filepath.Rel(filepath.Dir(outPath), sitemapAbs)
@@ -478,20 +484,7 @@ func appendNavFooter(body, outPath, outDir string) string {
 		relSitemap = "sitemap.md"
 	}
 	relSitemap = filepath.ToSlash(relSitemap)
-
-	// Determine if this file is directly inside outDir (root level)
-	relFromRoot, _ := filepath.Rel(outDir, outPath)
-	depth := strings.Count(filepath.ToSlash(relFromRoot), "/")
-
-	nav := "\n\n---\n"
-	if depth > 1 {
-		// Has a parent directory with its own index.md
-		nav += fmt.Sprintf("*[← Up](../index.md) · [Sitemap](%s)*\n", relSitemap)
-	} else {
-		nav += fmt.Sprintf("*[Sitemap](%s)*\n", relSitemap)
-	}
-
-	return strings.TrimRight(body, "\n") + nav
+	return strings.TrimRight(body, "\n") + "\n\n---\n*[Sitemap](" + relSitemap + ")*\n"
 }
 
 func renderWorker(
