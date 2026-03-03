@@ -1,8 +1,17 @@
 # url2doc
 
+[Русский](README.md) | [English](README.en.md)
+
+[![CI](https://github.com/jhonroun/url2doc/actions/workflows/ci.yml/badge.svg)](https://github.com/jhonroun/url2doc/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/jhonroun/url2doc)](https://github.com/jhonroun/url2doc/releases/latest)
+[![Go Version](https://img.shields.io/github/go-mod/go-version/jhonroun/url2doc)](go.mod)
+
 CLI-утилита на Go для автоматического сохранения документации с веб-сайтов в Markdown.
 
 Обходит сайт в ширину (BFS), рендерит JavaScript-страницы через браузерный backend (camoufox/playwright), конвертирует HTML в Markdown с правильной разметкой заголовков, ссылок и изображений.
+
+Данный инструмент полностью построен с помощью ИИ.
+Надобность возникла, когда наткнулся на [markdowner](https://github.com/supermemoryai/markdowner)
 
 ---
 
@@ -46,11 +55,43 @@ make build
 | Python | 3.9+ |
 | PowerShell | 5.1+ (только Windows, для bootstrap) |
 
+### Готовый бинарник через eget
+
+Установите Go-бинарник с помощью [eget](https://github.com/zyedidia/eget):
+
+```bash
+# Linux / macOS
+eget jhonroun/url2doc --to /usr/local/bin
+
+# Windows (PowerShell)
+eget jhonroun/url2doc --to C:\tools
+```
+
+После этого нужно развернуть Python render service (нужен для рендера JS-страниц):
+
+**Linux / macOS:**
+```bash
+curl -LO https://github.com/jhonroun/url2doc/releases/latest/download/render-service.tar.gz
+tar xzf render-service.tar.gz && cd render-service
+bash setup.sh
+```
+
+**Windows (PowerShell):**
+```powershell
+Invoke-WebRequest `
+  https://github.com/jhonroun/url2doc/releases/latest/download/render-service.zip `
+  -OutFile render-service.zip
+Expand-Archive render-service.zip; cd render-service
+powershell -ExecutionPolicy Bypass -File scripts/bootstrap_render.ps1
+```
+
+При запуске с `--auto-render-service=true` (по умолчанию) url2doc поднимет сервис автоматически.
+
 ### Сборка из исходников
 
 ```powershell
 # Клонировать репозиторий
-git clone <repo_url>
+git clone https://github.com/jhonroun/url2doc
 cd url2doc
 
 # Установить зависимости Python render service
@@ -332,9 +373,14 @@ make build
 
 ```bash
 git tag v1.2.0
-git push --tags
-make build
+git push --tags   # запускает GitHub Actions, собирает 4 бинарника и публикует Release
 ```
+
+GitHub Actions автоматически публикует:
+- `url2doc_linux_amd64.tar.gz`, `url2doc_linux_arm64.tar.gz`
+- `url2doc_windows_amd64.zip`, `url2doc_windows_arm64.zip`
+- `render-service.tar.gz` / `.zip` — Python render service
+- `checksums.txt`
 
 ### Структура проекта
 
